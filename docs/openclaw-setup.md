@@ -152,7 +152,10 @@ openclaw gateway restart
 | 디스코드 대화 ("지금 상태 어때?") | 약 20초 (OpenClaw 준비 8~13초 + LLM 2번) |
 | 게이트웨이 재시작 → 디스코드 연결 | 2~3분 (디스코드 플러그인 로딩) |
 
-- **게이트웨이가 켜지는 2~3분 동안**은 디스코드 메시지가 가지 않고(웹훅이 `400 channel must be last`로 거부됨), 개입은 fallback으로 실행된다.
+- **게이트웨이가 켜지는 2~3분 동안**은 디스코드 메시지가 가지 않거나(웹훅이 `400 channel must be last`로 거부됨) 접수만 됐다가 늦게 가고, 개입은 fallback으로 실행된다.
+- **웹훅은 게이트웨이가 접수만 해도 guardian에 `sent`로 기록된다.** 실제 디스코드 도착 시각은 OpenClaw 로그(`gateway/hooks`의 `delivered`)로 확인한다.
+- **`openclaw gateway stop --force`로는 완전히 꺼지지 않을 수 있다.** 시작 항목만 멈추고 감시 프로세스(`--task-supervisor`)가 남아 본체를 곧바로 다시 띄운다. 완전히 끄려면 시작 스크립트(`OpenClaw Gateway.vbs`)부터 프로세스 트리를 통째로 종료한다.
+- **배너는 바로 뜨지만 디스코드 알림은 20~40초 늦게 온다** (에이전트가 문장을 만드는 시간). 알림과 디스코드 대화는 따로 처리돼서, 늦게 온 알림이 대화 답장 사이에 끼거나 "지금 닫기" 뒤에 도착할 수 있다. 시연에서는 알림이 온 뒤에 대화나 지금 닫기를 한다.
 - **①이 5초를 넘으면 fallback.** 개입은 제시간에 실행되고 기록만 `fallback`이 된다. 기록의 `gateway`/`fallback` 비율이 OpenClaw 경로의 안정성 지표다.
 - **디스코드 답장은 "작업 중" 메시지가 먼저 뜨고 완성되면 그 메시지가 답으로 바뀐다.** OpenClaw 디스코드의 기본 진행 표시(`channels.discord.streaming.mode: "progress"`)다.
 - **Message Content Intent가 제한(`content=limited`)이면** 봇을 멘션하지 않은 메시지 내용을 못 받을 수 있다. 그럴 때는 `@봇 메시지`로 보내거나 디스코드 개발자 포털에서 Message Content Intent를 켠다.
