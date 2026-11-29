@@ -160,7 +160,7 @@ openclaw gateway restart
 - **디스코드 답장은 "작업 중" 메시지가 먼저 뜨고 완성되면 그 메시지가 답으로 바뀐다.** OpenClaw 디스코드의 기본 진행 표시(`channels.discord.streaming.mode: "progress"`)다.
 - **Message Content Intent가 제한(`content=limited`)이면** 봇을 멘션하지 않은 메시지 내용을 못 받을 수 있다. 그럴 때는 `@봇 메시지`로 보내거나 디스코드 개발자 포털에서 Message Content Intent를 켠다.
 - **메모리 플러그인의 꿈 일기(`DREAMS.md`)** 가 하루 몇 번 Gemini를 불러 무료 한도를 조금씩 쓴다.
-- **11/29 이후 `connectionTimeoutMs`, `requestTimeoutMs` 이름이 바뀔 예정**이다 (11.10 변경 예고). `openclaw doctor --fix`로 새 이름으로 바꿀 수 있다.
+- **MCP 시간 제한은 `connectionTimeoutMs`, `requestTimeoutMs`(밀리초)가 정식 이름이다.** 11.10이 예고한 정리 대상은 옛 이름 `connectTimeout`·`timeout`(초)이고, 남아 있으면 `openclaw doctor --fix`가 정식 이름으로 바꾼다.
 
 ---
 
