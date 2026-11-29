@@ -409,4 +409,12 @@ R1은 끝나면 3분(데모) 쉬는 기간이 있어서, 한 번 걸린 R1로 �
   - 마감에 오락 탭이 닫히고 `executed_by = fallback`
   - 디스코드 알림은 오지 않는다 (guardian 로그에 메시지 실패)
 - **확인할 로그**: `#N OpenClaw route failed (gateway unreachable), running it directly` → `#N R1 executed by fallback`
-- **결과**: [ ] 통과 / [ ] 실패 — 날짜: ____ / 메모:
+- **결과**: [x] 통과 / [ ] 실패 — 날짜: 2026-11-29 / 메모:
+  - 1차: `openclaw gateway stop --force` 뒤 2초 만에 게이트웨이가 다시 떠서, 켜지는 중인 게이트웨이를 상대로 테스트됨
+    - 실행: `/tools/invoke`가 응답하지 않아 `OpenClaw route failed (timeout after 5000ms)` → 바로 `fallback`
+    - 메시지: 켜지는 중인 게이트웨이가 웹훅을 접수만 해 둠 → guardian 기록은 `sent`, 디스코드에는 게이트웨이가 다 켜진 뒤 늦게 도착
+    - 원인: `stop`은 시작 항목만 멈추고, 그 위의 감시 프로세스(`--task-supervisor`)가 남아 본체를 다시 띄움
+  - 2차: 시작 스크립트부터 감시 프로세스까지 프로세스 트리를 통째로 종료하고 포트가 닫힌 것을 확인한 뒤 다시 함
+    - 메시지: `OpenClaw did not take the message (connect ECONNREFUSED …), retrying once` → `#N R1: unreachable`, 디스코드 알림 없음
+    - 실행: `OpenClaw route failed (gateway unreachable), running it directly` → 기다림 없이 `R1 executed by fallback`
+  - 정리: OpenClaw가 꺼져 있든 느리든 개입은 제때 실행된다. 메시지는 게이트웨이가 접수만 해도 `sent`로 기록되므로 실제 도착 여부는 guardian 기록으로 알 수 없다
