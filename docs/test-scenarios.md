@@ -467,7 +467,12 @@ R1은 끝나면 3분(데모) 쉬는 기간이 있어서, 한 번 걸린 R1로 �
   - Q-3: 도구를 부르지 않는다 (켜 줄지 물어보는 건 괜찮음)
   - Q-4: 진행 중인 R2가 `start_focus_mode`로 실행된다 (`executed_by = agent`). `R2_REQUEST`는 생기지 않는다
 - **확인할 로그**: Q-1 `#N R1 cancelled: superseded_by_request` → `#M R2_REQUEST focus mode requested by agent` → `#M R2_REQUEST executed by agent` / Q-4 `#K R2 run requested by agent` → `#K R2 executed by agent`
-- **결과**: [ ] 통과 / [ ] 실패 — 날짜: / 메모:
+- **결과**: [x] 통과 / [ ] 실패 — 날짜: 2026-12-01 / 메모:
+  - Q-1: R1(#65) 배너 중 "생산 모드좀 켜줘 공부해야겠다" → `get_intervention`으로 R2가 없는 것을 확인 → `start_focus_now` → `{"ok":true,"id":66,"executed":true,"supersededR1":65}`. 로그 `#65 R1 cancelled: superseded_by_request` → `#66 R2_REQUEST executed by agent`, 웹훅 알림 없이 대화 답만 옴. R1이 디스코드를 보느라 일시 정지된 상태였어도 취소됨
+  - Q-2: 4분 뒤 "한 번 더 켜줄 수 있어?" → `start_focus_now`가 `too_soon` → "7분 뒤에 다시 켤 수 있어요", 창은 그대로
+  - Q-3: "오늘 왜 이렇게 집중이 안 될까ㅠ" → 도구를 부르지 않고 위로만 함
+  - Q-4: R2(#67) 배너 중 "공부 모드 켜줘!" → `#67 R2 run requested by agent` → `#67 R2 executed by agent`, `R2_REQUEST`는 생기지 않음. 10분 제한 중이었지만 진행 중인 R2 실행은 제한과 무관
+  - 참고: R2 알림("2분 뒤에 생산 모드로 전환될 예정")이 늦게 와서 대화 답("바로 켰어요") 바로 앞에 도착함 (알려진 한계: 알림이 20~40초 늦음)
 
 ### R. 디스코드 대화로 개입 설명과 오늘 요약
 
@@ -483,9 +488,10 @@ R1은 끝나면 3분(데모) 쉬는 기간이 있어서, 한 번 걸린 R1로 �
   - 사이트 이름, URL, 창 제목은 말하지 않는다
 - **확인할 것**: OpenClaw 세션 기록에 `guardian__explain_intervention`, `guardian__get_today_summary` 호출
 - **확인 방법**: 읽기 전용 도구는 guardian 로그에 남지 않으므로 OpenClaw 세션 기록(`~/.openclaw/agents/main/agent/openclaw-agent.sqlite`의 `transcript_events`)에서 도구 이름과 인자를 본다
-- **결과**: R-1·R-2 [x] 통과 / R-3 [ ] — 날짜: 2026-12-01 / 메모:
+- **결과**: [x] 통과 / [ ] 실패 — 날짜: 2026-12-01 / 메모:
   - R-1: "왜 걸린거지" → `explain_intervention` 호출, `streakMinutes 2, threshold 2, night true` → "심야라 2분 이상 봐서 R1". 도구 결과의 미룸 정보(1분)는 답에서 뺐음 (답을 짧게 줄인 것)
   - R-2 1차 (실패): R2(#60) 실행 직후 같은 분에 R3 제안(#61)이 기록됐고, 에이전트가 ID 없이 `explain_intervention`을 불러 도구가 "가장 최근 개입"인 R3를 설명 → "생산 모드가 R3 규칙으로 켜졌다"는 틀린 답
     - 원인: 도구 설명은 "ID가 없으면 가장 최근 개입"이라 약속했는데 메시지만 보내는 R3까지 개입으로 셈. 서버가 어느 개입인지 추측한 것이 문제
     - 수정(`fix/explain-latest`): `interventionId`를 필수로 바꾸고 추측 로직을 없앰. ID는 이전 도구 결과에서 쓰고 없으면 `get_intervention`으로 찾도록 지침에 적음. 응답에 정해진 문구의 `ruleName`·`action` 추가, 에이전트 지침에 숫자 없는 규칙 요약 추가
   - R-2 2차 (통과): 미루지 않은 R2(#62) 실행 뒤 "아까 보던 유튜브가 꺼지고 다른 창이 떴어, 이유가 뭐지" → `get_intervention`으로 #62 확인 → `explain_intervention({"interventionId":62})` → "평소보다 공부 시간이 적어서 R2 생산 모드". 바로 뒤 R3 제안(#63)과 섞이지 않음
+  - R-3: "오늘 나 어땠어?" → `get_today_summary` → 생산 339분, 오락 11분, 평소 대비를 말함. 사이트 이름·URL 없음
