@@ -9,6 +9,7 @@ import { getConfig } from "./config.js";
 import { activeInterventions, getIntervention, type Intervention } from "./interventions.js";
 import { requestByAgent, snooze, SNOOZE_MAX_MINUTES, startFocusNow, step, type AgentRequest } from "./manager.js";
 import { pauseStatus, resume, setPause, type PausePreset } from "./pause.js";
+import { explainIntervention, todaySummary } from "./summary.js";
 
 // 바른생활지킴이 MCP server: the tools OpenClaw may call.
 //
@@ -18,7 +19,7 @@ import { pauseStatus, resume, setPause, type PausePreset } from "./pause.js";
 // already started (through the same runIntervention as everything else);
 // snooze pushes such an intervention back a few minutes; start_focus_now is the
 // one tool that starts something new (focus mode the user asked for); the rest
-// are pause/resume and status. Arguments are numbers and fixed words; answers
+// are pause/resume, status, and read-only explanations (summary.ts). Arguments are numbers and fixed words; answers
 // carry rules, states and times only — never URLs, titles or file paths.
 //
 // Streamable HTTP on 127.0.0.1, stateless (a fresh server per request),
@@ -157,6 +158,18 @@ export function buildMcpServer(): McpServer {
     const last = latestFinished();
     return result({ active: activeInterventions().map((it) => view(it, now)), latest: last ? view(last, now) : null });
   });
+
+  server.registerTool("explain_intervention", {
+    description: "개입이 왜 걸렸고 어떻게 끝났는지 설명합니다 (규칙별 기준과 당시 값, 취소 사유, 미룸, 10분 뒤 결과). id가 없으면 진행 중인 개입, 없으면 가장 최근 개입.",
+    inputSchema: actionArgs,
+  }, async ({ interventionId }) => {
+    const r = explainIntervention(interventionId, Date.now());
+    return r ? result(r) : result({ ok: false, message: interventionId === undefined ? "아직 개입 기록이 없습니다." : "그 개입은 없습니다." }, true);
+  });
+
+  server.registerTool("get_today_summary", {
+    description: "오늘(새벽 5시부터) 활동 시간(그룹·카테고리별), 평소 대비 생산 시간, 개입 횟수와 결과, 일시 정지 상태를 요약합니다.",
+  }, async () => result(todaySummary(Date.now())));
 
   server.registerTool("pause_interventions", {
     description: "개입을 일시 정지합니다. 진행 중인 개입은 취소됩니다. preset 또는 minutes 중 하나만 넣으세요.",
