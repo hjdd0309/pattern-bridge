@@ -6,7 +6,7 @@
 
 ## 1. 구조
 
-guardian 안에 **바른생활지킴이 MCP 서버**가 있고, OpenClaw가 이 서버의 도구 6개를 쓴다. 도구를 부르는 길은 두 가지다.
+guardian 안에 **바른생활지킴이 MCP 서버**가 있고, OpenClaw가 이 서버의 도구 10개를 쓴다. 도구를 부르는 길은 두 가지다.
 
 ```mermaid
 flowchart LR
@@ -32,19 +32,23 @@ flowchart LR
 
 개입 알림 웹훅은 지금처럼 메시지만 보낸다. 알림을 받은 에이전트는 도구를 쓰지 않는다.
 
-### 도구 6개
+### 도구 10개
 
 | 도구 | 하는 일 | 인자 |
 | --- | --- | --- |
 | `close_entertainment_tabs` | 진행 중인 R1을 지금 실행 (오락 탭 정리) | `interventionId` (선택) |
 | `start_focus_mode` | 진행 중인 R2를 지금 실행 (생산 모드) | `interventionId` (선택) |
+| `start_focus_now` | 진행 중인 R2 없이 생산 모드를 바로 켬 (`R2_REQUEST`, 10분에 1번, R2 진행 중이면 거절, R1은 취소) | 없음 |
+| `snooze_intervention` | 진행 중인 R1·R2를 미룸 (규칙마다 하루 1번, 다시 경고 제외) | `minutes` (1~10), `interventionId` (선택) |
 | `get_intervention` | 진행 중인 개입과 최근 개입 상태 | 없음 |
+| `explain_intervention` | 개입이 왜 걸렸고 어떻게 끝났는지 | `interventionId` (선택) |
+| `get_today_summary` | 오늘 활동 시간과 개입 요약 | 없음 |
 | `pause_interventions` | 개입 일시 정지 (진행 중인 개입은 취소) | `preset` (`30m`, `1h`, `today`, `manual`) 또는 `minutes` (1~600) |
 | `resume_interventions` | 일시 정지 해제 | 없음 |
 | `get_pause_status` | 정지 상태 | 없음 |
 
-- 실행 도구는 규칙이 이미 시작한 개입만 실행한다. 새 개입을 만들 수 없다.
-- 응답에는 규칙, 상태, 시각만 있고 URL, 창 제목, 파일 경로는 없다.
+- 실행 도구는 규칙이 이미 시작한 개입만 실행한다. 예외는 사용자가 직접 요청한 `start_focus_now` 하나다.
+- 응답에는 규칙, 상태, 시각, 분 같은 숫자와 정해진 값만 있고 URL, 창 제목, 앱 이름, 파일 경로는 없다.
 - OpenClaw 안에서는 `guardian__close_entertainment_tabs`처럼 `<서버 이름>__<도구>`로 보인다.
 
 ---
@@ -115,7 +119,7 @@ guardian을 켜면 로그에 `[mcp] agent tools on http://127.0.0.1:7703/mcp`가
 ```
 
 - **`codeMode: false`:** 켜져 있으면 모델이 도구를 직접 부르지 않고 자바스크립트를 짜서 부른다. 실측에서 알림 하나에 Gemini를 17번 불러 무료 한도(429)에 걸렸고 디스코드 전달이 117초 걸렸다. 기본 실행기는 보안 격리도 아니다. 끄면 43초.
-- **`toolSearch: false`:** 켜져 있으면 에이전트가 도구 목록을 먼저 검색해야 해서 LLM 호출이 한 번 는다. 도구가 6개뿐이라 처음부터 보여 주는 편이 낫다.
+- **`toolSearch: false`:** 켜져 있으면 에이전트가 도구 목록을 먼저 검색해야 해서 LLM 호출이 한 번 는다. 도구가 10개뿐이라 처음부터 보여 주는 편이 낫다.
 - **디스코드 ID**는 디스코드 개발자 모드를 켜고 서버 아이콘과 내 프로필을 우클릭해 "ID 복사"로 얻는다.
 
 ### 확인
@@ -124,7 +128,7 @@ guardian을 켜면 로그에 `[mcp] agent tools on http://127.0.0.1:7703/mcp`가
 openclaw mcp probe guardian
 ```
 
-`tools: 6`이 나오면 OpenClaw가 MCP 서버에 접속한 것이다. ①은 Gateway 토큰으로 상태 조회 도구를 불러 확인한다 (응답 `200`, `{"ok":true,…}`). 셸 도구 `exec`는 `404`여야 한다.
+`tools: 10`이 나오면 OpenClaw가 MCP 서버에 접속한 것이다. ①은 Gateway 토큰으로 상태 조회 도구를 불러 확인한다 (응답 `200`, `{"ok":true,…}`). 셸 도구 `exec`는 `404`여야 한다.
 
 ---
 

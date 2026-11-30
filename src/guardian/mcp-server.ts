@@ -36,6 +36,9 @@ const INSTRUCTIONS = [
   "- \"30분만 멈춰 줘\", \"오늘은 그만\": pause_interventions (preset 30m, 1h, today, manual 또는 minutes 1~600).",
   "- \"다시 켜 줘\": resume_interventions.",
   "- \"지금 뭐 걸려 있어?\", \"멈춰 있어?\": get_intervention, get_pause_status.",
+  "- \"10분만 있다가 할게\": snooze_intervention (minutes 1~10). 몇 분인지 말하지 않았으면 부르지 말고 먼저 물어보세요.",
+  "- 진행 중인 R2가 없는데 \"공부 모드 켜 줘\"라고 직접 요청할 때만: start_focus_now. 창이 최소화되므로 추측해서 부르지 마세요. r2_active가 오면 start_focus_mode를 쓰세요.",
+  "- \"왜 걸렸어?\": explain_intervention. \"오늘 어땠어?\": get_today_summary.",
   "",
   "도구 결과에 없는 사이트 이름이나 내용을 지어내지 마세요. 한국어로 짧게 답하세요.",
 ].join("\n");
