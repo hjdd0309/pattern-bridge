@@ -10,7 +10,13 @@ import { getDb } from "../db/schema.js";
 //   executed — the action ran (executed_by: gateway | agent | fallback | message)
 //   cancelled — cancel_reason says why
 
-export type Rule = "R1" | "R2" | "R3";
+/** R2_REQUEST: focus mode the user asked for in chat (start_focus_now), not a rule's decision. */
+export type Rule = "R1" | "R2" | "R2_REQUEST" | "R3";
+
+/** Rules whose action is focus mode. */
+export function isFocusRule(rule: Rule): boolean {
+  return rule === "R2" || rule === "R2_REQUEST";
+}
 export type Status = "pending" | "paused" | "executed" | "cancelled";
 /**
  * gateway  — a rule's action, run through OpenClaw (Gateway /tools/invoke → MCP tool)
@@ -146,6 +152,14 @@ export function latestEndedR1(): { it: Intervention; endedAt: number } | null {
   // A user_left cancel happens at the original deadline (plan.cancelAt).
   const endedAt = it.executedAt ?? it.plan.cancelAt ?? it.graceUntil ?? it.decidedAt;
   return { it, endedAt };
+}
+
+/** When the latest intervention of this rule was executed, or null. */
+export function lastExecutedAt(rule: Rule): number | null {
+  const r = getDb()
+    .prepare("SELECT MAX(executed_at) AS at FROM interventions WHERE rule = ? AND status = 'executed'")
+    .get(rule) as { at: number | null };
+  return r.at;
 }
 
 /** True when a re-warning was already given for this R1 or R2. */

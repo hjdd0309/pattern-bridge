@@ -4,7 +4,7 @@ import { getConfig } from "./config.js";
 import type { ExecutionResult, Executor } from "./executor.js";
 import * as link from "./extension-link.js";
 import { groupOf } from "./groups.js";
-import type { Intervention } from "./interventions.js";
+import { isFocusRule, type Intervention } from "./interventions.js";
 import { isOpenableFile, type Workspace } from "./workspace.js";
 
 // The real executor. Everything it does is on a whitelist:
@@ -98,7 +98,7 @@ function bannerText(it: Intervention): string {
 }
 
 function baseBannerText(it: Intervention): string {
-  if (it.rule === "R2") {
+  if (isFocusRule(it.rule)) {
     return it.plan["rewarn"]
       ? "아직 오늘 공부·작업 시간이 부족해요. 곧 생산 모드를 켤게요."
       : "오늘 공부·작업 시간이 평소보다 부족해요. 잠시 후 생산 모드를 켤게요.";
@@ -136,7 +136,7 @@ export class RealExecutor implements Executor {
     try {
       const tabs = await link.getTabs();
       const closed = await link.closeTabs(tabs.filter(isEntertainment));
-      if (it.rule !== "R2") return { ok: true, detail: { closed } };
+      if (!isFocusRule(it.rule)) return { ok: true, detail: { closed } };
 
       // Focus mode: clear the screen, then bring up the usual workspace.
       const ws = (it.plan["workspace"] ?? { files: [], urls: [] }) as Workspace;

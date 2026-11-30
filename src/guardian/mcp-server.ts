@@ -7,7 +7,7 @@ import { tokensMatch } from "../security/extension-auth.js";
 import { getDb } from "../db/schema.js";
 import { getConfig } from "./config.js";
 import { activeInterventions, getIntervention, type Intervention } from "./interventions.js";
-import { requestByAgent, snooze, SNOOZE_MAX_MINUTES, step, type AgentRequest } from "./manager.js";
+import { requestByAgent, snooze, SNOOZE_MAX_MINUTES, startFocusNow, step, type AgentRequest } from "./manager.js";
 import { pauseStatus, resume, setPause, type PausePreset } from "./pause.js";
 
 // 바른생활지킴이 MCP server: the tools OpenClaw may call.
@@ -16,8 +16,9 @@ import { pauseStatus, resume, setPause, type PausePreset } from "./pause.js";
 // through the Gateway (/tools/invoke, no LLM), and the agent answering the
 // user in chat. The two action tools only run an intervention that the rules
 // already started (through the same runIntervention as everything else);
-// snooze pushes such an intervention back a few minutes; the rest are
-// pause/resume and status. Arguments are numbers and fixed words; answers
+// snooze pushes such an intervention back a few minutes; start_focus_now is the
+// one tool that starts something new (focus mode the user asked for); the rest
+// are pause/resume and status. Arguments are numbers and fixed words; answers
 // carry rules, states and times only — never URLs, titles or file paths.
 //
 // Streamable HTTP on 127.0.0.1, stateless (a fresh server per request),
@@ -68,7 +69,7 @@ function view(it: Intervention, now: number): Record<string, unknown> {
 
 function latestFinished(): Intervention | null {
   const r = getDb().prepare(`
-    SELECT id FROM interventions WHERE status IN ('executed', 'cancelled') AND rule IN ('R1', 'R2')
+    SELECT id FROM interventions WHERE status IN ('executed', 'cancelled') AND rule IN ('R1', 'R2', 'R2_REQUEST')
     ORDER BY decided_at DESC LIMIT 1
   `).get() as { id: number } | undefined;
   return r ? getIntervention(r.id) : null;
@@ -111,6 +112,20 @@ export function buildMcpServer(): McpServer {
     description: "진행 중인 R2(생산 부족) 개입을 지금 바로 실행합니다: 생산 모드(오락 탭 정리, 창 최소화, 작업 창 열기).",
     inputSchema: actionArgs,
   }, async ({ interventionId }) => actionResult(await requestByAgent("R2", interventionId, Date.now())));
+
+  server.registerTool("start_focus_now", {
+    description: "진행 중인 R2가 없을 때, 사용자가 직접 요청한 생산 모드(오락 탭 정리, 창 최소화, 작업 창 열기)를 바로 켭니다. 10분에 1번. 진행 중인 R1은 취소됩니다.",
+  }, async () => {
+    const r = await startFocusNow(Date.now());
+    if (!r.ok) {
+      const message = r.reason === "r2_active"
+        ? "진행 중인 R2가 있습니다. start_focus_mode로 그 개입을 실행하세요."
+        : `방금 생산 모드를 켰습니다. ${Math.ceil((r.retryInSeconds ?? 0) / 60)}분 뒤에 다시 켤 수 있습니다.`;
+      return result({ ok: false, reason: r.reason, message }, true);
+    }
+    if (!r.executed) return result({ ok: false, reason: "execution_failed", id: r.id, message: "생산 모드를 켜지 못했습니다 (브라우저 확장 연결 확인 필요)." }, true);
+    return result(r);
+  });
 
   server.registerTool("snooze_intervention", {
     description: `진행 중인 R1·R2 개입을 1~${SNOOZE_MAX_MINUTES}분 미룹니다. 규칙마다 하루 1번, 다시 경고는 미룰 수 없습니다.`,
