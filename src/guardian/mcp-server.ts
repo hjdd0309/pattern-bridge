@@ -7,16 +7,19 @@ import { tokensMatch } from "../security/extension-auth.js";
 import { getDb } from "../db/schema.js";
 import { getConfig } from "./config.js";
 import { activeInterventions, getIntervention, type Intervention } from "./interventions.js";
-import { requestByAgent, step, type AgentRequest } from "./manager.js";
+import { requestByAgent, snooze, SNOOZE_MAX_MINUTES, startFocusNow, step, type AgentRequest } from "./manager.js";
 import { pauseStatus, resume, setPause, type PausePreset } from "./pause.js";
+import { explainIntervention, todaySummary } from "./summary.js";
 
 // 바른생활지킴이 MCP server: the tools OpenClaw may call.
 //
 // Two callers come through it: the guardian itself, running a rule's action
 // through the Gateway (/tools/invoke, no LLM), and the agent answering the
 // user in chat. The two action tools only run an intervention that the rules
-// already started (through the same runIntervention as everything else); the
-// rest are pause/resume and status. Arguments are numbers and fixed words; answers
+// already started (through the same runIntervention as everything else);
+// snooze pushes such an intervention back a few minutes; start_focus_now is the
+// one tool that starts something new (focus mode the user asked for); the rest
+// are pause/resume, status, and read-only explanations (summary.ts). Arguments are numbers and fixed words; answers
 // carry rules, states and times only — never URLs, titles or file paths.
 //
 // Streamable HTTP on 127.0.0.1, stateless (a fresh server per request),
@@ -33,6 +36,9 @@ const INSTRUCTIONS = [
   "- \"30분만 멈춰 줘\", \"오늘은 그만\": pause_interventions (preset 30m, 1h, today, manual 또는 minutes 1~600).",
   "- \"다시 켜 줘\": resume_interventions.",
   "- \"지금 뭐 걸려 있어?\", \"멈춰 있어?\": get_intervention, get_pause_status.",
+  "- \"10분만 있다가 할게\": snooze_intervention (minutes 1~10). 몇 분인지 말하지 않았으면 부르지 말고 먼저 물어보세요.",
+  "- 진행 중인 R2가 없는데 \"공부 모드 켜 줘\"라고 직접 요청할 때만: start_focus_now. 창이 최소화되므로 추측해서 부르지 마세요. r2_active가 오면 start_focus_mode를 쓰세요.",
+  "- \"왜 걸렸어?\": explain_intervention. \"오늘 어땠어?\": get_today_summary.",
   "",
   "도구 결과에 없는 사이트 이름이나 내용을 지어내지 마세요. 한국어로 짧게 답하세요.",
 ].join("\n");
@@ -58,6 +64,7 @@ function view(it: Intervention, now: number): Record<string, unknown> {
     secondsLeft,
     decidedAt: clock(it.decidedAt),
     rewarning: !!it.plan["rewarn"],
+    snoozedMinutes: it.plan.snoozedMinutes ?? null,
     executedAt: clock(it.executedAt),
     executedBy: it.executedBy,
     cancelReason: it.cancelReason,
@@ -66,7 +73,7 @@ function view(it: Intervention, now: number): Record<string, unknown> {
 
 function latestFinished(): Intervention | null {
   const r = getDb().prepare(`
-    SELECT id FROM interventions WHERE status IN ('executed', 'cancelled') AND rule IN ('R1', 'R2')
+    SELECT id FROM interventions WHERE status IN ('executed', 'cancelled') AND rule IN ('R1', 'R2', 'R2_REQUEST')
     ORDER BY decided_at DESC LIMIT 1
   `).get() as { id: number } | undefined;
   return r ? getIntervention(r.id) : null;
@@ -110,6 +117,43 @@ export function buildMcpServer(): McpServer {
     inputSchema: actionArgs,
   }, async ({ interventionId }) => actionResult(await requestByAgent("R2", interventionId, Date.now())));
 
+  server.registerTool("start_focus_now", {
+    description: "진행 중인 R2가 없을 때, 사용자가 직접 요청한 생산 모드(오락 탭 정리, 창 최소화, 작업 창 열기)를 바로 켭니다. 10분에 1번. 진행 중인 R1은 취소됩니다.",
+  }, async () => {
+    const r = await startFocusNow(Date.now());
+    if (!r.ok) {
+      const message = r.reason === "r2_active"
+        ? "진행 중인 R2가 있습니다. start_focus_mode로 그 개입을 실행하세요."
+        : `방금 생산 모드를 켰습니다. ${Math.ceil((r.retryInSeconds ?? 0) / 60)}분 뒤에 다시 켤 수 있습니다.`;
+      return result({ ok: false, reason: r.reason, message }, true);
+    }
+    if (!r.executed) return result({ ok: false, reason: "execution_failed", id: r.id, message: "생산 모드를 켜지 못했습니다 (브라우저 확장 연결 확인 필요)." }, true);
+    return result(r);
+  });
+
+  server.registerTool("snooze_intervention", {
+    description: `진행 중인 R1·R2 개입을 1~${SNOOZE_MAX_MINUTES}분 미룹니다. 규칙마다 하루 1번, 다시 경고는 미룰 수 없습니다.`,
+    inputSchema: {
+      minutes: z.number().int().describe(`미룰 분 (1~${SNOOZE_MAX_MINUTES})`),
+      ...actionArgs,
+    },
+  }, async ({ minutes, interventionId }) => {
+    const r = await snooze(interventionId, minutes, Date.now());
+    if (!r.ok) {
+      const why = {
+        bad_minutes: `1~${SNOOZE_MAX_MINUTES}분 사이로만 미룰 수 있습니다.`,
+        no_active_intervention: "진행 중인 개입이 없습니다.",
+        not_active: "그 개입은 이미 끝났거나 없습니다.",
+        wrong_rule: "R1·R2 개입만 미룰 수 있습니다.",
+        rewarning: "다시 경고는 미룰 수 없습니다.",
+        already_snoozed_today: "이 규칙은 오늘 이미 한 번 미뤘습니다.",
+        already_running: "지금 실행되는 중이라 미룰 수 없습니다.",
+      }[r.reason];
+      return result({ ok: false, reason: r.reason, message: why }, true);
+    }
+    return result(r);
+  });
+
   server.registerTool("get_intervention", {
     description: "진행 중인 개입과 가장 최근에 끝난 개입의 상태(규칙, 남은 초, 실행 주체 등)를 봅니다.",
   }, async () => {
@@ -117,6 +161,18 @@ export function buildMcpServer(): McpServer {
     const last = latestFinished();
     return result({ active: activeInterventions().map((it) => view(it, now)), latest: last ? view(last, now) : null });
   });
+
+  server.registerTool("explain_intervention", {
+    description: "개입이 왜 걸렸고 어떻게 끝났는지 설명합니다 (규칙별 기준과 당시 값, 취소 사유, 미룸, 10분 뒤 결과). id가 없으면 진행 중인 개입, 없으면 가장 최근 개입.",
+    inputSchema: actionArgs,
+  }, async ({ interventionId }) => {
+    const r = explainIntervention(interventionId, Date.now());
+    return r ? result(r) : result({ ok: false, message: interventionId === undefined ? "아직 개입 기록이 없습니다." : "그 개입은 없습니다." }, true);
+  });
+
+  server.registerTool("get_today_summary", {
+    description: "오늘(새벽 5시부터) 활동 시간(그룹·카테고리별), 평소 대비 생산 시간, 개입 횟수와 결과, 일시 정지 상태를 요약합니다.",
+  }, async () => result(todaySummary(Date.now())));
 
   server.registerTool("pause_interventions", {
     description: "개입을 일시 정지합니다. 진행 중인 개입은 취소됩니다. preset 또는 minutes 중 하나만 넣으세요.",
