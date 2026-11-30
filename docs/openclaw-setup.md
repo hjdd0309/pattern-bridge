@@ -125,10 +125,12 @@ guardian을 켜면 로그에 `[mcp] agent tools on http://127.0.0.1:7703/mcp`가
 ### 확인
 
 ```cmd
+openclaw gateway stop
 openclaw mcp probe guardian
+openclaw gateway start
 ```
 
-`tools: 10`이 나오면 OpenClaw가 MCP 서버에 접속한 것이다. ①은 Gateway 토큰으로 상태 조회 도구를 불러 확인한다 (응답 `200`, `{"ok":true,…}`). 셸 도구 `exec`는 `404`여야 한다.
+`tools: 10`이 나오면 OpenClaw가 MCP 서버에 접속한 것이다. guardian이 먼저 켜져 있어야 한다. 2026.11.10의 `mcp probe`는 오프라인 전용이라 게이트웨이가 켜져 있으면 "exclusive offline state ownership" 오류로 실행되지 않으므로, 게이트웨이를 멈춘 상태에서 실행한다. 게이트웨이는 시작할 때 도구 목록을 받아 가므로, guardian을 게이트웨이보다 늦게 켰거나 도구를 바꿨으면 `openclaw gateway restart`를 한 번 더 한다. ①은 Gateway 토큰으로 상태 조회 도구를 불러 확인한다 (응답 `200`, `{"ok":true,…}`). 셸 도구 `exec`는 `404`여야 한다.
 
 ---
 
