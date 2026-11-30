@@ -25,6 +25,10 @@ export type Plan = Record<string, unknown> & {
   cancelAt?: number;
   /** When the user pressed "close now" on the banner. */
   closedNowAt?: number;
+  /** Snooze (chat "give me 10 more minutes"): when, by how much, by whom. */
+  snoozedAt?: number;
+  snoozedMinutes?: number;
+  snoozedBy?: "agent";
 };
 
 export type Intervention = {
@@ -167,6 +171,34 @@ export function resumeIntervention(id: number, now: number): void {
       WHERE id = ? AND status = 'paused'
     `)
     .run(now, id);
+}
+
+/**
+ * Pushes a running intervention back by ms: a pending one's deadline, or a
+ * paused one's time left. The original deadline (plan.cancelAt) moves too, so
+ * a paused R1 can still resume until the pushed deadline.
+ */
+export function snoozeIntervention(id: number, ms: number, patch: Partial<Plan>): boolean {
+  const it = getIntervention(id);
+  if (!it || (it.status !== "pending" && it.status !== "paused")) return false;
+  const changed = getDb()
+    .prepare(`
+      UPDATE interventions SET
+        grace_until = CASE WHEN status = 'pending' THEN grace_until + @ms ELSE grace_until END,
+        paused_remaining = CASE WHEN status = 'paused' THEN paused_remaining + @ms ELSE paused_remaining END
+      WHERE id = @id AND status IN ('pending', 'paused')
+    `)
+    .run({ id, ms }).changes;
+  if (!changed) return false;
+  updatePlan(id, { ...patch, cancelAt: (it.plan.cancelAt ?? it.graceUntil ?? 0) + ms });
+  return true;
+}
+
+/** True when an intervention of this rule was already snoozed at or after `since`. */
+export function snoozedSince(rule: Rule, since: number): boolean {
+  return !!getDb()
+    .prepare("SELECT 1 FROM interventions WHERE rule = ? AND json_extract(plan, '$.snoozedAt') >= ? LIMIT 1")
+    .get(rule, since);
 }
 
 export function updatePlan(id: number, patch: Partial<Plan>): void {

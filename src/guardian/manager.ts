@@ -14,6 +14,8 @@ import {
   pauseIntervention,
   resumeIntervention,
   setOutcome,
+  snoozedSince,
+  snoozeIntervention,
   updatePlan,
   type ExecutedBy,
   type Intervention,
@@ -22,7 +24,7 @@ import {
 } from "./interventions.js";
 import { dominantForeground, MINUTE_MS } from "./minute.js";
 import { isPaused, pauseStatus, resume, setPause, type PausePreset } from "./pause.js";
-import { collectorAliveFor, USER_ID } from "./tracker.js";
+import { collectorAliveFor, dayStartOf, USER_ID } from "./tracker.js";
 
 // Runs decided interventions through their grace period, every few seconds:
 //   R1 pauses while the user is away from entertainment and resumes if they
@@ -138,11 +140,16 @@ export async function recover(now: number): Promise<void> {
 // the same deadline twice.
 let stepChain: Promise<void> = Promise.resolve();
 
+/** Runs fn after any step (or other queued change) in progress, never alongside one. */
+function queued<T>(fn: () => Promise<T>): Promise<T> {
+  const run = stepChain.then(fn);
+  stepChain = run.then(() => {}, () => {});
+  return run;
+}
+
 /** One pass over active interventions (queued behind any pass in progress). */
 export function step(now: number): Promise<void> {
-  const run = stepChain.then(() => doStep(now));
-  stepChain = run.catch(() => {});
-  return run;
+  return queued(() => doStep(now));
 }
 
 async function doStep(now: number): Promise<void> {
@@ -229,6 +236,52 @@ export async function requestByAgent(rule: "R1" | "R2", id: number | undefined, 
   if (by === "agent") console.log(`[intervention] #${it.id} ${rule} run requested by agent`);
   const executedNow = await runIntervention(it.id, by, now);
   return { ok: true, id: it.id, rule, executedNow };
+}
+
+export const SNOOZE_MAX_MINUTES = 10;
+
+export type SnoozeResult =
+  | { ok: true; id: number; rule: Rule; minutes: number; status: "pending" | "paused"; secondsLeft: number }
+  | { ok: false; reason: "bad_minutes" | "no_active_intervention" | "not_active" | "wrong_rule" | "rewarning" | "already_snoozed_today" | "already_running" };
+
+/**
+ * The user asked in chat to push a running R1/R2 back ("10 more minutes").
+ * 1–SNOOZE_MAX_MINUTES minutes, regular R1/R2 only (not re-warnings), once a
+ * day per rule. A paused R1 gets more time left; leaving entertainment still
+ * pauses it as before, and the original deadline moves with the snooze.
+ */
+export function snooze(id: number | undefined, minutes: number, now: number): Promise<SnoozeResult> {
+  return queued(async (): Promise<SnoozeResult> => {
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > SNOOZE_MAX_MINUTES) return { ok: false, reason: "bad_minutes" };
+    const it = id === undefined
+      ? activeInterventions().find((x) => x.rule === "R1" || x.rule === "R2")
+      : getIntervention(id);
+    if (!it) return { ok: false, reason: id === undefined ? "no_active_intervention" : "not_active" };
+    if (it.status !== "pending" && it.status !== "paused") return { ok: false, reason: "not_active" };
+    if (it.rule !== "R1" && it.rule !== "R2") return { ok: false, reason: "wrong_rule" };
+    if (it.plan["rewarn"]) return { ok: false, reason: "rewarning" };
+    if (running.has(it.id) || dispatching.has(it.id) || (it.status === "pending" && (it.graceUntil ?? 0) <= now)) {
+      return { ok: false, reason: "already_running" };
+    }
+    if (it.plan.snoozedAt !== undefined || snoozedSince(it.rule, dayStartOf(getConfig(), now))) {
+      return { ok: false, reason: "already_snoozed_today" };
+    }
+    const ms = minutes * MINUTE_MS;
+    if (!snoozeIntervention(it.id, ms, { snoozedAt: now, snoozedMinutes: minutes, snoozedBy: "agent" })) {
+      return { ok: false, reason: "not_active" };
+    }
+    const after = getIntervention(it.id)!;
+    console.log(`[intervention] #${it.id} ${it.rule} snoozed ${minutes}m by agent`);
+    const secondsLeft = after.status === "pending"
+      ? Math.round(((after.graceUntil ?? now) - now) / 1000)
+      : Math.round((after.pausedRemaining ?? 0) / 1000);
+    if (after.status === "pending") {
+      // Replace the banner everywhere: new countdown and the "snoozed" label.
+      await getExecutor().hideBanner(after);
+      await getExecutor().showBanner(after, secondsLeft);
+    }
+    return { ok: true, id: it.id, rule: it.rule, minutes, status: after.status as "pending" | "paused", secondsLeft };
+  });
 }
 
 const PRESETS: readonly PausePreset[] = ["30m", "1h", "today", "manual"];

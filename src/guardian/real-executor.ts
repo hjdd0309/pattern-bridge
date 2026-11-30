@@ -93,6 +93,11 @@ function isEntertainment(tab: link.Tab): boolean {
 }
 
 function bannerText(it: Intervention): string {
+  const snoozed = it.plan.snoozedMinutes ? `(${it.plan.snoozedMinutes}분 미룸) ` : "";
+  return snoozed + baseBannerText(it);
+}
+
+function baseBannerText(it: Intervention): string {
   if (it.rule === "R2") {
     return it.plan["rewarn"]
       ? "아직 오늘 공부·작업 시간이 부족해요. 곧 생산 모드를 켤게요."
