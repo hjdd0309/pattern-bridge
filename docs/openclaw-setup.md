@@ -41,7 +41,7 @@ flowchart LR
 | `start_focus_now` | 진행 중인 R2 없이 생산 모드를 바로 켬 (`R2_REQUEST`, 10분에 1번, R2 진행 중이면 거절, R1은 취소) | 없음 |
 | `snooze_intervention` | 진행 중인 R1·R2를 미룸 (규칙마다 하루 1번, 다시 경고 제외) | `minutes` (1~10), `interventionId` (선택) |
 | `get_intervention` | 진행 중인 개입과 최근 개입 상태 | 없음 |
-| `explain_intervention` | 개입이 왜 걸렸고 어떻게 끝났는지 | `interventionId` (선택) |
+| `explain_intervention` | 개입 하나가 왜 걸렸고 어떻게 끝났는지 (규칙 이름·동작 포함). R3는 `get_today_summary`로 | `interventionId` (필수: 이전 도구 결과나 `get_intervention`에서) |
 | `get_today_summary` | 오늘 활동 시간과 개입 요약 | 없음 |
 | `pause_interventions` | 개입 일시 정지 (진행 중인 개입은 취소) | `preset` (`30m`, `1h`, `today`, `manual`) 또는 `minutes` (1~600) |
 | `resume_interventions` | 일시 정지 해제 | 없음 |
@@ -124,13 +124,28 @@ guardian을 켜면 로그에 `[mcp] agent tools on http://127.0.0.1:7703/mcp`가
 
 ### 확인
 
+**기본 (게이트웨이를 켠 채로)**
+
+1. guardian을 먼저 켜고 `[mcp] agent tools on http://127.0.0.1:7703/mcp`를 확인한다
+2. `openclaw gateway restart` (게이트웨이는 시작할 때 도구 목록을 받아 가므로, guardian을 늦게 켰거나 도구를 바꿨으면 다시 해야 한다)
+3. 디스코드 연결까지 2~5분 기다린다. **봇이 온라인으로 보여도 준비가 끝난 게 아니다** (디스코드에 접속만 해도 온라인으로 표시됨). 이때 `/new`를 보내면 "애플리케이션이 응답하지 않음"이 뜬다. 응답이 올 때까지 잠시 뒤 다시 보낸다
+4. 디스코드에서 `/new` → "지금 상태 어때?" → 지킴이 도구로 답하면 연결된 것이다
+
+**도구 수까지 보려면 (`mcp probe`)**
+
+2026.11.10의 `mcp probe`는 오프라인 전용이라 게이트웨이가 켜져 있으면 "exclusive offline state ownership" 오류로 실행되지 않는다. 그런데 게이트웨이는 쉽게 완전히 멈추지 않는다.
+
+- `openclaw gateway stop`: 운영 중인 게이트웨이라며 거부한다 (`--force` 필요)
+- `openclaw gateway stop --force`: 포트는 닫히지만 감시 프로세스가 남아 있어 probe가 계속 거부된다
+- 시작 스크립트(`OpenClaw Gateway.vbs`)부터 프로세스 트리를 통째로 종료해야 probe가 실행된다
+
 ```cmd
-openclaw gateway stop
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='wscript.exe'\" | Where-Object { $_.CommandLine -match 'OpenClaw Gateway.vbs' } | ForEach-Object { taskkill /T /F /PID $_.ProcessId }"
 openclaw mcp probe guardian
 openclaw gateway start
 ```
 
-`tools: 10`이 나오면 OpenClaw가 MCP 서버에 접속한 것이다. guardian이 먼저 켜져 있어야 한다. 2026.11.10의 `mcp probe`는 오프라인 전용이라 게이트웨이가 켜져 있으면 "exclusive offline state ownership" 오류로 실행되지 않으므로, 게이트웨이를 멈춘 상태에서 실행한다. 게이트웨이는 시작할 때 도구 목록을 받아 가므로, guardian을 게이트웨이보다 늦게 켰거나 도구를 바꿨으면 `openclaw gateway restart`를 한 번 더 한다. ①은 Gateway 토큰으로 상태 조회 도구를 불러 확인한다 (응답 `200`, `{"ok":true,…}`). 셸 도구 `exec`는 `404`여야 한다.
+`guardian: 10 tools`가 나오면 OpenClaw가 MCP 서버에 접속한 것이다 (guardian이 켜져 있어야 함). 끝나면 `openclaw gateway start`로 다시 켠다. ①은 Gateway 토큰으로 상태 조회 도구를 불러 확인한다 (응답 `200`, `{"ok":true,…}`). 셸 도구 `exec`는 `404`여야 한다.
 
 ---
 
