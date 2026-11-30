@@ -443,7 +443,13 @@ R1은 끝나면 3분(데모) 쉬는 기간이 있어서, 한 번 걸린 R1로 �
   - P-3: 다시 경고는 미룰 수 없다고 답하고, 다시 경고 마감에 그대로 정리
   - P-4: R2 배너에 "(1분 미룸)", 늘어난 마감에 생산 모드 실행 (`gateway`). R2 미루기 횟수는 R1과 따로 센다
 - **확인할 로그**: P-1 `#N R1 snoozed 1m by agent` → `#N R1 executed by gateway` / P-4 `#M R2 snoozed 1m by agent` → `#M R2 executed by gateway`
-- **결과**: [ ] 통과 / [ ] 실패 — 날짜: / 메모:
+- **결과**: [x] 통과 / [ ] 실패 — 날짜: 2026-12-01 / 메모:
+  - P-1: "미루기 가능?" → `get_intervention` 후 몇 분인지 되물음. "20분" → 도구를 부르지 않고 10분까지라고 안내. "1분 미뤄줘" → `snooze_intervention` → `#57 R1 snoozed 1m by agent`, 배너에 "(1분 미룸)", 늘어난 마감에 `R1 executed by gateway`
+    - 디스코드를 보느라 쇼츠를 떠나 R1이 일시 정지된 상태에서 미룸 → 남은 시간이 늘고 돌아오자 이어서 진행 (단위 테스트로만 보려던 '일시 정지된 R1 미루기'도 확인)
+  - P-2: "한 번 더 미룰 수 있?" → 하루 1번이라 안 된다고 답함. 에이전트가 미루기 도구 대신 `get_intervention`의 `snoozedMinutes`를 보고 스스로 거절해서, 도구 쪽 거절(`already_snoozed_today`)은 실제로 지나가지 않음 (단위 테스트로 확인)
+  - P-3: 다시 경고(#59, 유예 60초) 중 "한 번 더 미뤄 줘!!" → 다시 경고라 미룰 수 없다고 답함. 역시 `get_intervention`으로 판단 (도구 쪽 `rewarning`은 단위 테스트로 확인). 배너 지금 닫기 → `gateway`
+  - P-4: R2(#60) 배너 중 "1분 미뤄줘" → `#60 R2 snoozed 1m by agent`, R2 배너에도 "(1분 미룸)". 이후 배너 지금 닫기 → `R2 executed by gateway`
+  - 참고: R3 제안 메시지가 대화 중간에 끼어듦 (알려진 한계: 알림이 20~40초 늦게 옴)
 
 ### Q. 디스코드 대화로 생산 모드 켜기 (진행 중인 R2 없이)
 
@@ -476,4 +482,10 @@ R1은 끝나면 3분(데모) 쉬는 기간이 있어서, 한 번 걸린 R1로 �
   - R-3: 오늘 생산·오락·여가 시간, 평소 대비 생산 비율, 개입 횟수
   - 사이트 이름, URL, 창 제목은 말하지 않는다
 - **확인할 것**: OpenClaw 세션 기록에 `guardian__explain_intervention`, `guardian__get_today_summary` 호출
-- **결과**: [ ] 통과 / [ ] 실패 — 날짜: / 메모:
+- **확인 방법**: 읽기 전용 도구는 guardian 로그에 남지 않으므로 OpenClaw 세션 기록(`~/.openclaw/agents/main/agent/openclaw-agent.sqlite`의 `transcript_events`)에서 도구 이름과 인자를 본다
+- **결과**: R-1·R-2 [x] 통과 / R-3 [ ] — 날짜: 2026-12-01 / 메모:
+  - R-1: "왜 걸린거지" → `explain_intervention` 호출, `streakMinutes 2, threshold 2, night true` → "심야라 2분 이상 봐서 R1". 도구 결과의 미룸 정보(1분)는 답에서 뺐음 (답을 짧게 줄인 것)
+  - R-2 1차 (실패): R2(#60) 실행 직후 같은 분에 R3 제안(#61)이 기록됐고, 에이전트가 ID 없이 `explain_intervention`을 불러 도구가 "가장 최근 개입"인 R3를 설명 → "생산 모드가 R3 규칙으로 켜졌다"는 틀린 답
+    - 원인: 도구 설명은 "ID가 없으면 가장 최근 개입"이라 약속했는데 메시지만 보내는 R3까지 개입으로 셈. 서버가 어느 개입인지 추측한 것이 문제
+    - 수정(`fix/explain-latest`): `interventionId`를 필수로 바꾸고 추측 로직을 없앰. ID는 이전 도구 결과에서 쓰고 없으면 `get_intervention`으로 찾도록 지침에 적음. 응답에 정해진 문구의 `ruleName`·`action` 추가, 에이전트 지침에 숫자 없는 규칙 요약 추가
+  - R-2 2차 (통과): 미루지 않은 R2(#62) 실행 뒤 "아까 보던 유튜브가 꺼지고 다른 창이 떴어, 이유가 뭐지" → `get_intervention`으로 #62 확인 → `explain_intervention({"interventionId":62})` → "평소보다 공부 시간이 적어서 R2 생산 모드". 바로 뒤 R3 제안(#63)과 섞이지 않음
