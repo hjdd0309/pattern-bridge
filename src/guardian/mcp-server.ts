@@ -38,7 +38,7 @@ const INSTRUCTIONS = [
   "- \"지금 뭐 걸려 있어?\", \"멈춰 있어?\": get_intervention, get_pause_status.",
   "- \"10분만 있다가 할게\": snooze_intervention (minutes 1~10). 몇 분인지 말하지 않았으면 부르지 말고 먼저 물어보세요.",
   "- 진행 중인 R2가 없는데 \"공부 모드 켜 줘\"라고 직접 요청할 때만: start_focus_now. 창이 최소화되므로 추측해서 부르지 마세요. r2_active가 오면 start_focus_mode를 쓰세요.",
-  "- \"왜 걸렸어?\": explain_intervention. \"오늘 어땠어?\": get_today_summary.",
+  "- \"왜 걸렸어?\": explain_intervention(interventionId). ID는 이전 도구 결과에서 쓰고, 없으면 get_intervention으로 먼저 찾으세요. R3 제안과 \"오늘 어땠어?\"는 get_today_summary.",
   "",
   "도구 결과에 없는 사이트 이름이나 내용을 지어내지 마세요. 한국어로 짧게 답하세요.",
 ].join("\n");
@@ -163,11 +163,13 @@ export function buildMcpServer(): McpServer {
   });
 
   server.registerTool("explain_intervention", {
-    description: "개입이 왜 걸렸고 어떻게 끝났는지 설명합니다 (규칙별 기준과 당시 값, 취소 사유, 미룸, 10분 뒤 결과). id가 없으면 진행 중인 개입, 없으면 가장 최근 개입.",
-    inputSchema: actionArgs,
+    description: "개입 하나가 왜 걸렸고 어떻게 끝났는지 설명합니다 (규칙 이름과 동작, 기준과 당시 값, 취소 사유, 미룸, 10분 뒤 결과). interventionId는 필수: 이전 도구 결과의 id를 쓰고, 없으면 get_intervention으로 먼저 찾으세요.",
+    inputSchema: {
+      interventionId: z.number().int().positive().describe("설명할 개입 ID (이전 도구 결과 또는 get_intervention에서)"),
+    },
   }, async ({ interventionId }) => {
     const r = explainIntervention(interventionId, Date.now());
-    return r ? result(r) : result({ ok: false, message: interventionId === undefined ? "아직 개입 기록이 없습니다." : "그 개입은 없습니다." }, true);
+    return r ? result(r) : result({ ok: false, message: "그 개입은 없습니다. get_intervention으로 ID를 확인하세요." }, true);
   });
 
   server.registerTool("get_today_summary", {

@@ -2,7 +2,7 @@ import { getDb } from "../db/schema.js";
 import { getBaseline, usualBy } from "./baseline.js";
 import { getConfig } from "./config.js";
 import { dayTypeOf } from "./history.js";
-import { activeInterventions, getIntervention, type Intervention } from "./interventions.js";
+import { activeInterventions, getIntervention, type Rule } from "./interventions.js";
 import { MINUTE_MS } from "./minute.js";
 import { pauseStatus } from "./pause.js";
 import { getState } from "./state.js";
@@ -33,14 +33,21 @@ function clock(ms: number | null | undefined): string | null {
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
-function latestIntervention(): Intervention | null {
-  const r = getDb().prepare("SELECT id FROM interventions ORDER BY decided_at DESC, id DESC LIMIT 1").get() as { id: number } | undefined;
-  return r ? getIntervention(r.id) : null;
-}
+/** Fixed wording per rule, so an answer about the wrong intervention is easy to spot. */
+const RULE_INFO: Record<Rule, { ruleName: string; action: string }> = {
+  R1: { ruleName: "R1 오락 연속", action: "오락 탭 정리" },
+  R2: { ruleName: "R2 생산 부족", action: "생산 모드 (오락 탭 정리, 브라우저 외 창 최소화, 작업 창 열기)" },
+  R2_REQUEST: { ruleName: "대화로 켠 생산 모드", action: "생산 모드 (오락 탭 정리, 브라우저 외 창 최소화, 작업 창 열기)" },
+  R3: { ruleName: "R3 소비 과다", action: "디스코드 제안만 (창은 건드리지 않음)" },
+};
 
-/** Why an intervention fired and how it ended. Without an id: the running one, else the latest. */
-export function explainIntervention(id: number | undefined, now: number): Record<string, unknown> | null {
-  const it = id !== undefined ? getIntervention(id) : (activeInterventions()[0] ?? latestIntervention());
+/**
+ * Why one intervention fired and how it ended. The id is required: the caller
+ * takes it from an earlier tool result or get_intervention, so nothing here
+ * guesses which intervention was meant.
+ */
+export function explainIntervention(id: number, now: number): Record<string, unknown> | null {
+  const it = getIntervention(id);
   if (!it) return null;
   const cfg = getConfig();
   const p = it.plan;
@@ -82,6 +89,7 @@ export function explainIntervention(id: number | undefined, now: number): Record
   return {
     id: it.id,
     rule: it.rule,
+    ...RULE_INFO[it.rule],
     status: it.status,
     decidedAt: clock(it.decidedAt),
     secondsLeft,
