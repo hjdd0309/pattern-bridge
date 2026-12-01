@@ -4,8 +4,10 @@ import { getDb } from "../db/schema.js";
 // The window log only records changes, so without this the guardian could not
 // tell "same window for a long time" from "collector is down" and would keep
 // judging on stale data. The guardian stops judging when updated_at is stale.
+// Every 5 s so the dashboard shows a stopped collector within seconds; a clean
+// stop removes the row right away (stopHeartbeat).
 
-const INTERVAL_MS = 30_000;
+const INTERVAL_MS = 5_000;
 
 let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -37,8 +39,11 @@ export function startHeartbeat(): void {
   console.log(`[heartbeat] started (every ${INTERVAL_MS / 1000}s)`);
 }
 
+/** Stops beating and removes the row, so the collector shows as off at once. */
 export function stopHeartbeat(): void {
-  if (!timer) return;
-  clearInterval(timer);
+  if (timer) clearInterval(timer);
   timer = null;
+  try {
+    getDb().prepare("DELETE FROM collector_status WHERE id = 1 AND pid = ?").run(process.pid);
+  } catch { /* exiting anyway */ }
 }

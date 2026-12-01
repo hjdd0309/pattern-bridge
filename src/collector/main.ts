@@ -5,10 +5,24 @@ import { startWindowMonitor } from "./window-monitor.js";
 import { startBrowserMonitor } from "./browser-monitor.js";
 import { startFileMonitor } from "./file-monitor.js";
 import { startInputMonitor } from "./input-monitor.js";
-import { startHeartbeat } from "./heartbeat.js";
+import { startHeartbeat, stopHeartbeat } from "./heartbeat.js";
 import { calcAppTime, formatDuration } from "./app-time.js";
 
 startHeartbeat();
+
+// A clean stop removes the heartbeat row (see heartbeat.ts). Windows: closing
+// the console window sends SIGHUP, Ctrl+Break sends SIGBREAK.
+let stopping = false;
+function shutdown(signal: string): void {
+  if (stopping) return;
+  stopping = true;
+  stopHeartbeat();
+  console.log(`[collector] ${signal} received, stopping`);
+  process.exit(0);
+}
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => shutdown(sig));
+if (process.platform === "win32") process.on("SIGBREAK", () => shutdown("SIGBREAK"));
+
 startWindowMonitor();
 startBrowserMonitor();
 startFileMonitor();
