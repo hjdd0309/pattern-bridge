@@ -1,7 +1,9 @@
 /**
  * Prints the dashboard numbers in the terminal (same source as npm run ui).
  *
- * Usage: npm run guardian:report [-- --json]
+ * Usage: npm run guardian:report [-- --json] [-- --with-sim]
+ *
+ * --with-sim also prints the replay (npm run guardian:replay) per day.
  *
  * Read-only: safe to run while the guardian is running.
  */
@@ -60,3 +62,17 @@ console.log(`  유예 마감 → 실행 지연 중앙값: gateway ${sec(ro.media
 title(`도구 호출 (기록 시작 ${date(r.tools.since)})`);
 if (r.tools.byTool.length) console.table(r.tools.byTool);
 else console.log("  아직 기록 없음");
+
+if (process.argv.includes("--with-sim")) {
+  title(`시뮬레이션 (리플레이, ${date(r.sim.period.from)} ~ ${date(r.sim.period.to)})`);
+  if (r.sim.count === 0) console.log("  없음: npm run guardian:replay 먼저 실행");
+  else {
+    const ends: Record<string, number> = {};
+    for (const s of r.sim.timeline) {
+      const k = `${s.rule}${s.rewarn ? " 다시 경고" : ""} ${s.end}`;
+      ends[k] = (ends[k] ?? 0) + 1;
+    }
+    console.table(ends);
+    console.log(`  ${r.sim.byDay.length}일 동안 ${r.sim.count}건 (하루 평균 ${(r.sim.count / Math.max(1, r.sim.byDay.length)).toFixed(1)}건, 개입이 있었던 날 기준)`);
+  }
+}

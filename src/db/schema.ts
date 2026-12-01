@@ -179,6 +179,22 @@ function initSchema(db: Database.Database): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_tool_calls_time ON tool_calls (called_at);
+
+    -- Interventions the rules WOULD have made on days before the guardian ran
+    -- (npm run guardian:replay, src/guardian/replay.ts). Rebuilt from scratch
+    -- on every replay and shown apart from the real ones; the interventions
+    -- table is never touched. status: executed | cancelled.
+    CREATE TABLE IF NOT EXISTS sim_interventions (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      rule          TEXT    NOT NULL,
+      status        TEXT    NOT NULL,
+      decided_at    INTEGER NOT NULL,
+      ended_at      INTEGER,
+      cancel_reason TEXT,
+      plan          TEXT    NOT NULL DEFAULT '{}'
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sim_interventions_time ON sim_interventions (decided_at);
   `);
   addColumn(db, "interventions", "mode", "TEXT"); // demo | real; NULL = recorded before this column (test runs)
 }

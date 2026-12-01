@@ -15,7 +15,7 @@ import { dayStartOf, USER_ID } from "./tracker.js";
 //   real — the interventions table: what actually happened on this PC.
 //          mode NULL = recorded before the mode column (the test period, run
 //          with demo values), demo = demo values, real = normal values.
-//   sim  — see replay.ts: what the rules would have done on days before the
+//   sim  — sim_interventions, see replay.ts: what the rules would have done on days before the
 //          guardian ran. Never mixed into the acceptance or route numbers,
 //          since nobody reacted to a simulated intervention.
 
@@ -107,6 +107,21 @@ export type Report = {
     since: number | null;
     byTool: Array<{ tool: string; agent: number; gateway: number; failed: number }>;
   };
+  /** guardian:replay results (B). Empty when the replay was never run. */
+  sim: {
+    period: { from: number | null; to: number | null };
+    count: number;
+    timeline: SimItem[];
+    byDay: Array<{ day: string; R1: number; R2: number; R3: number }>;
+  };
+};
+
+export type SimItem = {
+  rule: string;
+  at: number;
+  end: "executed" | "self_stopped" | "cancelled";
+  cancelReason: string | null;
+  rewarn: boolean;
 };
 
 const RULES = ["R1", "R2", "R2_REQUEST", "R3"] as const;
@@ -307,6 +322,28 @@ function toolNumbers(db: Database.Database): Report["tools"] {
   return { since, byTool };
 }
 
+function simNumbers(db: Database.Database, cfg: GuardianConfig): Report["sim"] {
+  const rows = db.prepare(`
+    SELECT rule, status, decided_at, cancel_reason, json_extract(plan, '$.rewarn') AS rewarn
+    FROM sim_interventions ORDER BY decided_at
+  `).all() as Array<{ rule: string; status: string; decided_at: number; cancel_reason: string | null; rewarn: number | null }>;
+  const byDayMap = new Map<string, { R1: number; R2: number; R3: number }>();
+  const timeline: SimItem[] = rows.map((r) => {
+    const day = localDay(dayStartOf(cfg, r.decided_at));
+    const b = byDayMap.get(day) ?? { R1: 0, R2: 0, R3: 0 };
+    if (r.rule === "R1" || r.rule === "R2" || r.rule === "R3") b[r.rule]++;
+    byDayMap.set(day, b);
+    const end: SimItem["end"] = r.status === "executed" ? "executed" : selfStopped(r.rule, r.cancel_reason) ? "self_stopped" : "cancelled";
+    return { rule: r.rule, at: r.decided_at, end, cancelReason: r.cancel_reason, rewarn: !!r.rewarn };
+  });
+  return {
+    period: { from: rows[0]?.decided_at ?? null, to: rows.at(-1)?.decided_at ?? null },
+    count: rows.length,
+    timeline,
+    byDay: [...byDayMap.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, c]) => ({ day, ...c })),
+  };
+}
+
 export function buildReport(now = Date.now()): Report {
   const cfg = getConfig();
   const db = getDb();
@@ -326,5 +363,6 @@ export function buildReport(now = Date.now()): Report {
     productive: productiveCurve(db, cfg, today, now),
     ...interventionNumbers(db, cfg, now),
     tools: toolNumbers(db),
+    sim: simNumbers(db, cfg),
   };
 }
