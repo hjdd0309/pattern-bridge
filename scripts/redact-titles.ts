@@ -1,8 +1,8 @@
 /**
  * Applies today's title / local-file rules to events recorded before them.
  *
- *   - window_focus: titles outside browsers are removed, a browser showing a
- *     local document keeps only the extension (src/collector/title-privacy.ts)
+ *   - window_focus: the title is removed (window titles are no longer stored,
+ *     src/collector/window-monitor.ts)
  *   - browser_tab / browser_url / browser_visit with a file:// URL: the URL
  *     becomes file:///local.<ext> and the title is cleared (browser-monitor.ts)
  *
@@ -13,7 +13,6 @@
  */
 import { getDb } from "../src/db/schema.js";
 import { localPlaceholder } from "../src/collector/browser-monitor.js";
-import { storableTitle } from "../src/collector/title-privacy.js";
 
 type Row = { id: number; action: string; metadata: string };
 
@@ -32,11 +31,7 @@ db.transaction(() => {
   for (const row of rows) {
     const m = JSON.parse(row.metadata) as Record<string, unknown>;
     if (row.action === "window_focus") {
-      const before = m["title"];
-      const after = storableTitle(String(m["app"] ?? ""), String(before ?? ""));
-      if (after === before) continue;
-      if (after === undefined) delete m["title"];
-      else m["title"] = after;
+      delete m["title"];
       counts.windowTitles++;
     } else {
       const url = String(m["url"]);

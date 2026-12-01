@@ -2,7 +2,6 @@ import os from "os";
 import activeWindow from "active-win";
 import { logEvent } from "./log-event.js";
 import { classify } from "./classifier.js";
-import { storableTitle } from "./title-privacy.js";
 
 type WindowState = {
   title: string;
@@ -29,13 +28,15 @@ async function poll(): Promise<void> {
 
   lastWindow = current;
 
-  // Classify with the real title, store only what storableTitle allows.
-  const title = storableTitle(current.app, current.title);
+  // The title is read only to classify the window and is never stored. Outside
+  // browsers it is often personal text (an untitled Notepad note's first
+  // line, a KakaoTalk chat partner's name, a document name); in a browser it
+  // is the page title, which the extension already reports with the URL, so
+  // the URL-based rules (local files, sensitive sites) apply in one place.
   logEvent({
     userId: USER_ID,
     action: "window_focus",
     metadata: {
-      ...(title !== undefined ? { title } : {}),
       app: current.app,
       platform: result.platform,
       processId: result.owner.processId,
@@ -43,7 +44,7 @@ async function poll(): Promise<void> {
     },
   });
 
-  console.log(`[window-monitor] ${current.app}${title !== undefined ? ` — ${title}` : ""}`);
+  console.log(`[window-monitor] ${current.app}`);
 }
 
 export function startWindowMonitor(intervalMs = 1_000): void {
