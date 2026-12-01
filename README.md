@@ -61,8 +61,8 @@ guardian: R1 발동 (오락 연속 40분)
 - **판단은 LLM이 아니라 규칙이 합니다.** 개입 여부는 `config/intervention.json`의 기준으로만 정해지고, 같은 상황이면 항상 같은 결과가 나옵니다.
 - **좁은 도구만 줍니다.** 탭 닫기와 배너는 우리 크롬 확장이 정해진 명령만 실행합니다. 에이전트에게도 셸·파일·브라우저 같은 넓은 기본 도구는 끄고, 규칙이 이미 시작한 개입을 실행·미루기, 직접 요청한 생산 모드 켜기, 정지·재개, 상태·설명·오늘 요약 조회만 하는 바른생활지킴이 MCP 도구 10개만 줍니다.
 - **민감한 내용은 LLM으로 보내지 않습니다.** 웹훅에는 규칙, 시간, 시간대, 예정 동작만 들어가고 URL·제목·사이트 이름은 빠집니다.
-- **되돌릴 틈을 줍니다.** 모든 강제 동작 전에 5분 카운트다운이 있고, 오락에서 벗어나면 멈추며, '지금 닫기'로 바로 끝낼 수도 있습니다.
-- **사용자가 끌 수 있습니다.** 확장 팝업에서 30분, 1시간, 오늘, 직접 켤 때까지 개입을 멈출 수 있습니다.
+- **되돌릴 틈을 줍니다.** 규칙이 거는 강제 동작 전에는 카운트다운(처음 5분, 쉬는 중 다시 경고는 1분)이 있고, 오락에서 벗어나면 멈추며, '지금 닫기'로 바로 끝낼 수도 있습니다.
+- **사용자가 끌 수 있습니다.** 확장 팝업이나 디스코드 대화로 30분, 1시간, 오늘, 직접 켤 때까지 개입을 멈출 수 있습니다.
 - **에이전트가 실패해도 빠지지 않습니다.** 유예가 끝나면 OpenClaw Gateway를 거쳐 지킴이 도구로 실행하고(LLM 없음), OpenClaw가 꺼져 있거나 5초 안에 응답이 없으면 guardian 실행기가 직접 수행합니다.
 - **연결은 잠가 둡니다.** 크롬 확장 ID를 고정하고, 수집 엔드포인트는 확장 Origin과 토큰을 검사합니다.
 
@@ -75,13 +75,35 @@ guardian: R1 발동 (오락 연속 40분)
 | 규칙 | 조건 | 개입 |
 | --- | --- | --- |
 | **R1 오락 연속** | 오락을 40분 연속 (0~5시는 20분) | 5분 카운트다운 → 모든 브라우저의 오락 탭 정리. 끝난 뒤 10분은 쉬고, 그 사이 돌아오면 1분 다시 경고 한 번만 |
-| **R2 생산 부족** | 매분 확인. 오늘 공부·작업이 평소 이 시각까지의 50% 미만이고 지금 공부 중이 아님 | 5분 카운트다운 → 오락 탭 정리, 창 최소화, 평소 쓰던 문서·사이트 열기. 끝난 뒤 45분은 쉬고, 그 사이 공부 시간이 아직 부족한 채로 돌아오면 1분 다시 경고 한 번만 |
-| **R3 소비 과다** | 오늘 오락 + 여가(운동 제외) 2시간 초과 | 디스코드로 제안만. 이후 30분마다, 그 순간 오락·여가 중일 때만 |
+| **R2 생산 부족** | 매분 확인. 오늘 공부·작업이 평소 이 시각까지의 50% 미만이고, 지금 공부 중·자리 비움·운동 중이 아님. 평소 하루의 70%를 채우면 그날은 끝 | 5분 카운트다운 → 오락 탭 정리, 브라우저 밖 창 최소화, 평소 쓰던 문서·사이트를 열고 브라우저 최대화. 끝난 뒤 45분은 쉬고, 그 사이 공부 시간이 아직 부족한 채로 돌아오면 1분 다시 경고 한 번만 |
+| **R3 소비 과다** | 오늘 오락 + 여가(운동 제외) 2시간 이상 | 디스코드로 제안만. 이후 30분마다, 그 순간 오락·여가 중일 때만 |
 
 - 우선순위는 R2 > R1 > R3입니다.
 - 카운트다운 중에 오락에서 벗어나면 일시 정지되고, 마감 전에 돌아오면 남은 시간부터 이어집니다. R2는 공부를 시작하면 취소됩니다.
-- 브라우저 확장 팝업에서 개입을 일시 정지할 수 있습니다 (30분, 1시간, 오늘, 직접 켤 때까지).
+- 브라우저 확장 팝업이나 디스코드 대화로 개입을 일시 정지할 수 있습니다 (30분, 1시간, 오늘, 직접 켤 때까지).
 - 활동 분류(오락, 생산, 여가, 중립)는 `config/categories.json`과 `config/intervention.json`에서 정합니다. 기준 시간과 데모 값도 `config/intervention.json`에 있습니다.
+
+---
+
+## 💬 디스코드 대화
+
+알림에 답하거나 먼저 말을 걸면, 에이전트가 바른생활지킴이 MCP 도구를 골라 처리합니다.
+
+| 이렇게 말하면 | 도구 | 하는 일 |
+| --- | --- | --- |
+| "지금 닫아 줘" | `close_entertainment_tabs` | 진행 중인 R1을 기다리지 않고 바로 실행 |
+| "공부 모드 바로 켜 줘" (R2 진행 중) | `start_focus_mode` | 진행 중인 R2를 바로 실행 |
+| "10분만 있다가 할게" | `snooze_intervention` | 진행 중인 R1·R2를 1~10분 미룸. 규칙마다 하루 1번, 다시 경고는 못 미룸. 몇 분인지 말하지 않으면 되물음 |
+| "공부 모드 켜 줘" (R2 없음) | `start_focus_now` | 생산 모드를 바로 켬. 10분에 1번, 진행 중인 R1은 대신함 |
+| "30분만 멈춰 줘", "오늘은 그만" | `pause_interventions` | 일시 정지 (30분, 1시간, 오늘, 직접 켤 때까지 또는 1~600분). 진행 중인 개입은 취소 |
+| "다시 켜 줘" | `resume_interventions` | 일시 정지 해제 |
+| "지금 뭐 걸려 있어?", "멈춰 있어?" | `get_intervention`, `get_pause_status` | 진행 중·최근 개입, 정지 상태 |
+| "왜 걸렸어?" | `explain_intervention` | 개입이 왜 걸렸고 어떻게 끝났는지 (기준과 당시 값, 취소 사유, 10분 뒤 결과) |
+| "오늘 어땠어?" | `get_today_summary` | 오늘 그룹·카테고리별 시간, 평소 대비 생산 시간, 개입 횟수 |
+
+- 도구는 사용자가 직접 요청했을 때만 씁니다. 개입 알림을 받았을 때는 메시지만 보냅니다.
+- 도구 인자는 숫자와 정해진 값뿐이고, 답에는 사이트 주소·제목·파일 경로가 들어가지 않습니다.
+- 디스코드는 허용된 사용자 한 명만 받습니다. 답은 5~20초쯤 걸립니다.
 
 ---
 
@@ -100,6 +122,7 @@ flowchart LR
       MGR["개입 관리<br>유예 · 일시 정지"]
       EXEC["실행기"]
     end
+    UI["대시보드<br>(읽기만 함)"]
   end
   OC["OpenClaw<br>(에이전트)"]
   DC["디스코드"]
@@ -107,6 +130,7 @@ flowchart LR
   OS --> COL
   EXT -- "HTTP: 탭 변경" --> COL
   COL --> DB
+  DB --> UI
   DB -- "1분마다" --> JUDGE
   JUDGE --> RULES --> MGR
   MCP["바른생활지킴이<br>MCP 도구"]
@@ -130,13 +154,15 @@ pattern-bridge/
 │   ├── guardian/         # 데이터 거름망: 1분 판정, 기준선, 규칙, 개입 관리, 실행기, 메시지, 일시 정지
 │   ├── trigger/          # OpenClaw 웹훅 클라이언트
 │   ├── db/               # SQLite 스키마
+│   ├── security/         # 확장 연결 인증 (Origin, 토큰)
 │   ├── analyzer/         # (이전 방향) 패턴 엔진, 놓침 감지
+│   ├── scheduler/        # (이전 방향) 패턴 분석 주기 실행, 지금은 켜지 않음
 │   └── ui/               # Electron 대시보드 (분석·개입 탭, 데이터는 guardian/report.ts)
 ├── browser-extension/    # 크롬 계열 확장 (Manifest V3)
 ├── config/               # categories.json (분류), intervention.json (개입 정책)
 ├── openclaw/workspace/   # OpenClaw 에이전트 지침 파일 (npm run openclaw:workspace로 복사)
-├── scripts/              # 데모 DB, R2 수동 실행, 리포트·리플레이, 창 제목 정리, 데이터셋 변환
-├── docs/                 # 테스트 시나리오, 프라이버시 설계, OpenClaw 연동 설정
+├── scripts/              # 데모 DB, R2 수동 실행, 리포트·리플레이·토큰 집계, 기록 정리, 데이터셋 변환
+├── docs/                 # 테스트 시나리오, 프라이버시 설계(한국어·영어), OpenClaw 연동 설정, 관련 연구
 └── ecosystem.config.cjs  # PM2 (collector, guardian)
 ```
 
@@ -145,9 +171,9 @@ pattern-bridge/
 ## 🚀 시작하기
 
 ### 사전 요구사항
-- Windows, Node.js v20 이상
+- Windows, Node.js 22.15 이상 (개발은 v24)
 - 크롬 계열 브라우저 (Chrome, Edge, Whale, Brave 등)
-- 디스코드 메시지를 받으려면: OpenClaw와 디스코드 봇 연결
+- 디스코드 메시지와 대화를 쓰려면: OpenClaw 2026.11.10 이상과 디스코드 봇 연결 (Gateway로 MCP 도구를 부르는 기능이 이 버전부터 있음)
 
 ### 설치와 환경 설정
 
@@ -181,7 +207,13 @@ npm run dev
 ```
 
 ```cmd
-:: 터미널 2: guardian (데모 모드: 기준 시간을 짧게)
+:: 터미널 2: guardian (실사용)
+set GUARDIAN_DEMO=
+npm run guardian:dev
+```
+
+```cmd
+:: 시연할 때는 데모 모드 (기준 시간을 짧게, 값은 config/intervention.json의 demo.overrides)
 set GUARDIAN_DEMO=1
 npm run guardian:dev
 ```
@@ -239,7 +271,10 @@ npm run token-report
 ## 🔒 프라이버시
 
 - 모든 데이터는 **로컬 SQLite에만** 저장됩니다.
-- 외부로 나가는 건 OpenClaw로 보내는 웹훅뿐이고, 여기에는 **규칙, 시간, 시간대, 예정 동작**만 들어갑니다. 사이트 이름, URL, 제목은 넣지 않습니다.
+- 밖으로 나가는 건 모두 OpenClaw를 거치는 세 가지뿐입니다.
+  - 알림 웹훅: **규칙, 시간, 시간대, 예정 동작**만 들어갑니다. 사이트 이름, URL, 제목은 넣지 않습니다.
+  - 규칙 실행(Gateway): 도구 이름과 개입 ID만 보냅니다. LLM을 거치지 않습니다.
+  - 디스코드 대화: 사용자가 쓴 메시지와 도구 답(숫자·정해진 값)이 LLM으로 갑니다.
 - 에이전트가 쓰는 바른생활지킴이 도구는 개입 ID와 정해진 값만 받고, 응답에 URL·창 제목·경로를 넣지 않습니다.
 - 창 제목은 분류에만 쓰고 저장하지 않습니다 (제목 없는 메모장의 첫 줄, 카카오톡 대화 상대 이름 등). 브라우저 페이지 제목은 확장이 URL과 함께 보내는 탭 기록에만 남습니다.
 - 은행·병원·정부 사이트(`config/intervention.json`의 `privacy.sensitiveDomains`, 금융 카테고리)는 수집할 때부터 도메인과 카테고리만 저장합니다.
@@ -255,8 +290,15 @@ npm run token-report
 이 프로젝트는 **한 사람의 실제 PC 사용 데이터를 바탕으로 한 사례 연구**입니다.
 
 - **기준선과 데모:** R2의 "평소 공부량"은 본인 데이터(익명화 사본)로 계산하고, 데모에서는 이 데이터를 최근 날짜로 옮겨 씁니다.
-- **검증:** 개입 동작은 실제 브라우저 시나리오로 확인했고([docs/test-scenarios.md](docs/test-scenarios.md)), 활동 분류 정확도와 규칙 발동 빈도는 아래 공개 PC 데이터셋으로 확인합니다.
+- **검증:** 개입 동작은 실제 브라우저 시나리오로 확인했고([docs/test-scenarios.md](docs/test-scenarios.md)), 규칙 발동 빈도는 내 데이터에 규칙을 다시 적용한 리플레이(`npm run guardian:replay`)로 확인했습니다. 아래 공개 PC 데이터셋으로 분류 정확도와 여러 사람에게서의 발동 빈도를 확인하는 것은 향후 과제입니다.
 - **범위 밖:** 여러 사용자에 대한 개입 효과, 장기간 사용에 따른 습관 변화는 다루지 않으며 향후 과제로 남깁니다.
+
+### 알려진 한계
+
+- **디스코드 알림이 늦습니다.** 배너는 바로 뜨지만, 알림은 에이전트가 문장을 만드는 동안 20~40초 뒤에 도착합니다.
+- **Windows 전용입니다.** 창 최소화와 문서 열기를 PowerShell로 합니다.
+- **한 사람의 데이터입니다.** 기준선과 리플레이 모두 본인 기록 하나로 계산했습니다.
+- **토큰 집계는 OpenClaw 내부 기록에 기댑니다.** `npm run token-report`는 OpenClaw 2026.11.10의 에이전트 DB 구조를 읽어서, OpenClaw를 업데이트하면 확인이 필요합니다. 메모리 임베딩 호출은 집계되지 않습니다.
 
 ---
 
@@ -293,8 +335,6 @@ set GESIS_USERS=50
 python scripts/import-public-pc.py gesis dataset/public/gesis dataset/public/gesis/pattern-bridge-gesis-sample50.sqlite
 ```
 
-> OpenClaw는 PC에서 동작하므로 폰 데이터셋(LSApp, LiveLab)은 포함하지 않습니다.
-
 ---
 
 ## 🔄 이전 방향: 루틴 놓침 알림
@@ -312,26 +352,20 @@ python scripts/import-public-pc.py gesis dataset/public/gesis dataset/public/ges
 
 ## ⚙️ 기술 스택
 
-**언어·런타임**<br>
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
-![Node.js](https://img.shields.io/badge/Node.js-5FA04E?style=for-the-badge&logo=nodedotjs&logoColor=white)
+| 분야 | 사용 |
+| --- | --- |
+| 언어·런타임 | TypeScript, Node.js (tsx) |
+| 수집 | active-win (활성 창), uiohook-napi (입력 횟수), chokidar (파일 감시), better-sqlite3 (SQLite) |
+| 브라우저·실행 | Chrome 확장 MV3, WebSocket (ws), PowerShell |
+| 에이전트 | OpenClaw, Gemini, MCP (`@modelcontextprotocol/sdk`, zod), Discord |
+| 운영·UI | PM2, Electron |
+| 데이터셋 변환 | Python |
 
-**데이터·수집**<br>
-![SQLite](https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
-![active-win](https://img.shields.io/badge/active--win-555555?style=for-the-badge)
-![uiohook-napi](https://img.shields.io/badge/uiohook--napi-555555?style=for-the-badge)
-![chokidar](https://img.shields.io/badge/chokidar-555555?style=for-the-badge)
+---
 
-**브라우저·실행**<br>
-![Chrome Extension](https://img.shields.io/badge/Chrome_Extension_MV3-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)
-![WebSocket](https://img.shields.io/badge/WebSocket-010101?style=for-the-badge)
-![PowerShell](https://img.shields.io/badge/PowerShell-5391FE?style=for-the-badge)
+## 👥 만든 사람
 
-**운영·UI**<br>
-![PM2](https://img.shields.io/badge/PM2-2B037A?style=for-the-badge&logo=pm2&logoColor=white)
-![Electron](https://img.shields.io/badge/Electron-47848F?style=for-the-badge&logo=electron&logoColor=white)
-
-**에이전트·알림**<br>
-![OpenClaw](https://img.shields.io/badge/OpenClaw-FF6B35?style=for-the-badge)
-![Gemini](https://img.shields.io/badge/Gemini-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)
-![Discord](https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)
+| GitHub |
+| --- |
+| [hjdd0309](https://github.com/hjdd0309) |
+| [heeyouneee](https://github.com/heeyouneee) |
