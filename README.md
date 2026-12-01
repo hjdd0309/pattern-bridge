@@ -205,6 +205,9 @@ npm run ui
 
 :: 같은 숫자를 터미널로 (--with-sim: 시뮬레이션 포함, --json: JSON)
 npm run guardian:report
+
+:: 에이전트 LLM 토큰·비용 집계 (OpenClaw 기록을 읽기만 함, 다시 실행하면 새로 계산)
+npm run token-report
 ```
 
 대시보드는 collector·guardian이 남긴 기록을 읽기만 합니다. guardian이 꺼져 있어도 열 수 있습니다.
@@ -215,6 +218,11 @@ npm run guardian:report
   - 시뮬레이션은 개입 뒤에도 기록된 활동이 그대로 이어졌다고 가정합니다. 그래서 모든 개입을 무시한 사람 기준의 상한이고, 수용·실행 경로 지표에는 넣지 않습니다.
   - 기간이 실측과 겹치지 않게 guardian이 처음 판정한 시점에서 멈추고, 실제 개입 기록(`interventions`)은 건드리지 않습니다.
 - MCP 도구 호출은 도구 이름, 시각, 성공 여부, 호출 주체만 `tool_calls`에 기록합니다. 인자 내용은 저장하지 않습니다.
+- **에이전트 LLM 사용** (개입 탭): `npm run token-report`가 OpenClaw 에이전트 DB를 읽기만 해서 LLM 호출마다 토큰과 비용을 `agent_usage`에 옮깁니다. 문장 내용은 옮기지 않습니다.
+  - 알림 1건(지금 방식: LLM이 메시지만 작성), 이전 방식 알림(LLM이 도구로 실행하던 11/20~26), 대화 1턴(도구 사용 여부)을 비교하고, 규칙 실행(gateway)은 LLM을 거치지 않아 0토큰입니다.
+  - 토큰은 새로 처리한 입력+출력(생각 포함)과 캐시로 다시 읽은 입력을 나눠 보여 줍니다. OpenClaw가 비용을 적지 않은 초기 기록은 같은 모델 단가로 추정해 표시합니다.
+  - OpenClaw의 메모리 임베딩 호출은 대화 기록에 없어 집계되지 않습니다. 실패한 호출은 0토큰으로 따로 셉니다.
+  - OpenClaw DB 경로는 `OPENCLAW_AGENT_DB`로 바꿀 수 있습니다 (기본: `~/.openclaw/agents/main/agent/openclaw-agent.sqlite`).
 
 ---
 

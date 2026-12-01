@@ -130,9 +130,12 @@ flowchart LR
 | `interventions` | 규칙, 시각, 상태, 실행 주체, 취소 사유, 10분 뒤 결과, 모드(demo/real). R2는 계획에 작업 공간도 담음: 평소 작업 사이트의 첫 화면 주소(예: `https://github.com`)와 최근 문서 최대 2개의 전체 경로 | 기한 없음 |
 | `tool_calls` | MCP 도구 이름, 시각, 성공 여부, 호출 주체(gateway/agent), 개입 ID. **인자는 없음** | 기한 없음 |
 | `sim_interventions` | 지난 기록에 규칙을 다시 적용한 결과 (`npm run guardian:replay`) | 리플레이할 때마다 새로 계산 |
+| `agent_usage` | `npm run token-report`가 OpenClaw 기록에서 옮긴 에이전트의 LLM 호출: 시각, 알림·대화 구분, 규칙, 개입 ID, 토큰 수, 비용, 성공 여부, 도구 이름. **문장 내용은 없음** | 실행할 때마다 새로 계산 |
 | `daily_summary` | 하루 그룹별 분, 정지 횟수와 시간 | 기한 없음 |
 | `guardian_state` | 일시 정지, 기준선, 살아 있다는 표시, 최근 1분 판정 | 덮어씀 |
 | `collector_status` | heartbeat | 덮어씀 |
+
+`npm run token-report`는 OpenClaw 에이전트 DB를 읽기 전용으로 열고 숫자만 옮깁니다.
 
 대시보드(`npm run ui`)와 `npm run guardian:report`는 이 표를 읽기만 하고, 숫자·시각·카테고리 이름만 보여 줍니다. URL과 제목은 보여 주지 않습니다.
 

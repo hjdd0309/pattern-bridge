@@ -175,9 +175,13 @@ All tables live in `data/pattern-bridge.sqlite`, which never leaves the PC.
 | `interventions` | rule, times, status, who ran it, cancel reason, outcome 10 min later, mode (demo/real). For R2 the plan also holds its workspace: front pages of the usual work sites (e.g. `https://github.com`) and the full paths of up to two recent documents | no limit |
 | `tool_calls` | MCP tool name, time, success, caller (gateway/agent), intervention ID — **no arguments** | no limit |
 | `sim_interventions` | replay of the rules over past days (`npm run guardian:replay`) | rebuilt on every replay |
+| `agent_usage` | the agent's LLM calls copied from OpenClaw's records by `npm run token-report`: time, alert or chat, rule, intervention ID, token counts, cost, success, tool names — **no message text** | rebuilt on every run |
 | `daily_summary` | minutes per group per day, pause count and minutes | no limit |
 | `guardian_state` | pause, baseline, alive mark, latest minute snapshot | overwritten |
 | `collector_status` | heartbeat | overwritten |
+
+`npm run token-report` opens OpenClaw's agent database read-only and copies
+numbers only.
 
 The dashboard (`npm run ui`) and `npm run guardian:report` only read these
 tables and show numbers, times and category names, never URLs or titles.
