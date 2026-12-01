@@ -415,6 +415,10 @@ function renderCounts(r) {
     ul.append(li);
   }
   const m = r.interventions.countsByMode;
+  if (dataset === 'AB' && r.sim.count === 0) {
+    document.getElementById('datasetNote').textContent = '시뮬레이션 기록이 없어요. 터미널에서 npm run guardian:replay를 실행한 뒤 새로고침하세요';
+    return;
+  }
   document.getElementById('datasetNote').textContent = withSim
     ? `실측(${MODE.test} ${m.test} · ${MODE.demo} ${m.demo} · ${MODE.real} ${m.real}) + guardian을 켜기 전 기록에 같은 규칙을 적용한 시뮬레이션(빗금). 시뮬레이션은 개입을 모두 무시했다고 가정한 상한이에요`
     : `이 PC에서 실제로 일어난 개입 · ${MODE.test} ${m.test} · ${MODE.demo} ${m.demo} · ${MODE.real} ${m.real}`;
@@ -596,15 +600,17 @@ function renderTools(r) {
 // ── page ────────────────────────────────────────────────────────────────
 
 function renderStatus(r) {
-  const set = (id, at) => {
+  // collector beats every 30 s, guardian every 5 s: allow a few missed beats.
+  const set = (id, name, at, limitMs, extra) => {
     const pill = document.getElementById(id);
-    const alive = at && r.generatedAt - at < 150_000;
-    pill.classList.toggle('up', !!alive);
+    const alive = !!at && r.generatedAt - at < limitMs;
+    pill.classList.toggle('up', alive);
     pill.classList.toggle('down', !alive);
-    pill.title = at ? `마지막 기록 ${mdhm(at)}` : '기록 없음';
+    pill.lastChild.textContent = alive ? `${name}${extra ?? ''}` : `${name} 꺼짐`;
+    pill.title = at ? `마지막 신호 ${mdhm(at)}` : '신호 없음';
   };
-  set('collectorPill', r.status.collectorAt);
-  set('guardianPill', r.status.guardianAt);
+  set('collectorPill', 'collector', r.status.collectorAt, 75_000);
+  set('guardianPill', 'guardian', r.status.guardianAt, 15_000, r.status.guardianDemo ? ' · 데모 모드' : '');
   document.getElementById('updated').textContent = `${mdhm(r.generatedAt)} 기준`;
 }
 
@@ -654,4 +660,4 @@ document.querySelectorAll('#dataset button').forEach((b) => b.addEventListener('
 document.getElementById('refresh').addEventListener('click', load);
 
 load();
-setInterval(load, 60_000);
+setInterval(load, 10_000);

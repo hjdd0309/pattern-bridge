@@ -12,7 +12,7 @@ import { recordOutcomes, recover, registerExtensionHandlers, step, STEP_MS } fro
 import { evaluateRules } from "./rules.js";
 import { notifyResumed } from "./messenger.js";
 import { expireIfDue } from "./pause.js";
-import { getState, setState } from "./state.js";
+import { deleteState, getState, setState } from "./state.js";
 import { dayStartOf, trackUpTo, USER_ID, type Context } from "./tracker.js";
 
 const TICK_MS = 60_000;
@@ -95,11 +95,32 @@ function startStepLoop(): void {
   }, STEP_MS);
 }
 
+// Sign of life for the dashboard, more often than the minute tick, so a
+// stopped guardian shows as off within seconds. Removed on a clean stop.
+const ALIVE_MS = 5_000;
+let aliveTimer: ReturnType<typeof setInterval> | null = null;
+
+function startAlive(): void {
+  const beat = () => {
+    try {
+      setState("guardianAlive", { pid: process.pid, demo: getConfig().demo.enabled });
+    } catch (err) {
+      console.error("[guardian] alive mark failed:", err instanceof Error ? err.message : err);
+    }
+  };
+  beat();
+  aliveTimer = setInterval(beat, ALIVE_MS);
+}
+
 function shutdown(signal: string): void {
   if (stopping) return;
   stopping = true;
   if (timer) clearTimeout(timer);
   if (stepTimer) clearInterval(stepTimer);
+  if (aliveTimer) clearInterval(aliveTimer);
+  try {
+    deleteState("guardianAlive");
+  } catch { /* exiting anyway */ }
   console.log(`[guardian] ${signal} received, stopping`);
   process.exit(0);
 }
@@ -109,6 +130,10 @@ export function startGuardian(): void {
   console.log(`[guardian] started (demo=${cfg.demo.enabled}, day starts ${cfg.day.startHour}:00)`);
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
+  // Windows: closing the console window (SIGHUP) or Ctrl+Break (SIGBREAK).
+  process.on("SIGHUP", () => shutdown("SIGHUP"));
+  if (process.platform === "win32") process.on("SIGBREAK", () => shutdown("SIGBREAK"));
+  startAlive();
   try {
     ensureDay(dayStartOf(cfg, Date.now()));
   } catch (err) {
