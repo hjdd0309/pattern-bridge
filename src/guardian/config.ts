@@ -32,7 +32,7 @@ export type GuardianConfig = {
     recentFileDays: number; maxFiles: number; maxDomains: number; hourWindow: number;
     docExtensions: string[]; defaults: string[];
   };
-  privacy: { rawRetentionDays: number; minuteRetentionDays: number; sensitiveDomains: string[] };
+  privacy: { rawRetentionDays: number; minuteRetentionDays: number; sensitiveCategories: string[]; sensitiveDomains: string[] };
   pause: { presets: string[]; maxMinutes: number };
   webhook: { maxPerMinute: number; maxPerDay: number };
   demo: { enabled: boolean; overrides: Record<string, unknown> };

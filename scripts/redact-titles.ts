@@ -1,10 +1,14 @@
 /**
  * Applies today's title / local-file rules to events recorded before them.
  *
- *   - window_focus: titles outside browsers are removed, a browser showing a
- *     local document keeps only the extension (src/collector/title-privacy.ts)
+ *   - window_focus: the title is removed (window titles are no longer stored,
+ *     src/collector/window-monitor.ts)
  *   - browser_tab / browser_url / browser_visit with a file:// URL: the URL
  *     becomes file:///local.<ext> and the title is cleared (browser-monitor.ts)
+ *   - the same events on a sensitive site (bank, hospital, government, finance
+ *     category; src/collector/sensitive.ts): the URL becomes https://<domain>/
+ *     and the title is cleared. Older rows that kept only the domain lose
+ *     their title.
  *
  * Running it again changes nothing. Afterwards the file is VACUUMed so the old
  * text does not linger in free pages; stop the collector and guardian first.
@@ -13,14 +17,14 @@
  */
 import { getDb } from "../src/db/schema.js";
 import { localPlaceholder } from "../src/collector/browser-monitor.js";
-import { storableTitle } from "../src/collector/title-privacy.js";
+import { isSensitive, isSensitiveHost, sensitiveUrl } from "../src/collector/sensitive.js";
 
 type Row = { id: number; action: string; metadata: string };
 
 const dryRun = process.argv.includes("--dry-run");
 const db = getDb();
 const update = db.prepare("UPDATE user_events SET metadata = ? WHERE id = ?");
-const counts = { windowTitles: 0, localFiles: 0 };
+const counts = { windowTitles: 0, localFiles: 0, sensitive: 0 };
 
 const rows = db.prepare(`
   SELECT id, action, metadata FROM user_events
@@ -28,15 +32,37 @@ const rows = db.prepare(`
      OR (action IN ('browser_tab', 'browser_url', 'browser_visit') AND json_extract(metadata, '$.url') LIKE 'file:%')
 `).all() as Row[];
 
+// Sensitive sites: checked in code (domain list + category), not in SQL.
+const browserRows = db.prepare(`
+  SELECT id, action, metadata FROM user_events
+  WHERE action IN ('browser_tab', 'browser_url', 'browser_visit')
+    AND json_extract(metadata, '$.url') IS NOT NULL
+    AND json_extract(metadata, '$.url') NOT LIKE 'file:%'
+`).all() as Row[];
+
+db.transaction(() => {
+  for (const row of browserRows) {
+    const m = JSON.parse(row.metadata) as Record<string, unknown>;
+    const url = String(m["url"]);
+    const category = typeof m["category"] === "string" ? m["category"] : null;
+    // Old rows may hold a bare domain ("www.kbstar.com") instead of a URL.
+    const bare = !url.includes("://");
+    const sensitive = bare ? isSensitiveHost(url) || isSensitive(`https://${url}/`, category) : isSensitive(url, category);
+    if (!sensitive) continue;
+    const reduced = bare ? url : sensitiveUrl(url);
+    if (reduced === url && !m["title"]) continue;
+    m["url"] = reduced;
+    if (m["title"] !== undefined) m["title"] = "";
+    counts.sensitive++;
+    if (!dryRun) update.run(JSON.stringify(m), row.id);
+  }
+})();
+
 db.transaction(() => {
   for (const row of rows) {
     const m = JSON.parse(row.metadata) as Record<string, unknown>;
     if (row.action === "window_focus") {
-      const before = m["title"];
-      const after = storableTitle(String(m["app"] ?? ""), String(before ?? ""));
-      if (after === before) continue;
-      if (after === undefined) delete m["title"];
-      else m["title"] = after;
+      delete m["title"];
       counts.windowTitles++;
     } else {
       const url = String(m["url"]);
@@ -50,9 +76,9 @@ db.transaction(() => {
   }
 })();
 
-console.log(`${dryRun ? "[dry-run] would change" : "changed"}: window titles ${counts.windowTitles}, local file URLs ${counts.localFiles}`);
+console.log(`${dryRun ? "[dry-run] would change" : "changed"}: window titles ${counts.windowTitles}, local file URLs ${counts.localFiles}, sensitive sites ${counts.sensitive}`);
 
-if (!dryRun && counts.windowTitles + counts.localFiles > 0) {
+if (!dryRun && counts.windowTitles + counts.localFiles + counts.sensitive > 0) {
   try {
     db.pragma("wal_checkpoint(TRUNCATE)");
     db.exec("VACUUM");
