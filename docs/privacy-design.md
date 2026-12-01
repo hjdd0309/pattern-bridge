@@ -58,7 +58,7 @@ flowchart LR
 | `browser_tab` | our extension, on tab changes | URL, page title, tab/window id, active, audible, browser, category | page content, form data, cookies, history |
 | `input_activity` | global input hook, flushed every minute | **counts** of keys, clicks, wheel turns, whether the mouse moved | which keys, typed text, cursor positions |
 | `file_open` / `file_save` | file watcher on Desktop / Documents / Downloads | path, extension | file content |
-| collector heartbeat | every 30 s | process id, start and update time | — |
+| collector heartbeat | every 5 s, removed on a clean stop | process id, start and update time | — |
 
 Rules applied **before** anything is stored:
 
