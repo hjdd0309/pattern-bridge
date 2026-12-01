@@ -516,6 +516,70 @@ function renderByDay(r) {
   });
 }
 
+// ── 에이전트 LLM 사용 (npm run token-report) ─────────────────────────────
+
+const ERROR_KIND = { overloaded: 'Gemini 과부하', network: '인터넷 끊김', api_error: 'API 오류·한도', other: '기타' };
+const compact = (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}K` : `${Math.round(v)}`);
+const usd = (v) => `$${v.toFixed(4)}`;
+
+function renderAgent(r) {
+  const a = r.agent;
+  const svg = document.getElementById('agentChart');
+  clear(svg);
+  const ink = C('--card-dark');
+  legend(document.getElementById('agentLegend'), [
+    { label: '새로 처리한 토큰 (입력+출력)', color: ink },
+    { label: '캐시로 다시 읽은 입력 (단가 약 1/10)', color: ink, hatched: true },
+  ]);
+  if (a.calls === 0) {
+    document.getElementById('agentNote').textContent = '아직 집계 전이에요. 터미널에서 npm run token-report를 실행한 뒤 새로고침하세요';
+    document.getElementById('agentCost').textContent = '-';
+    clear(document.getElementById('agentStats'));
+    document.getElementById('agentPeriod').textContent = '';
+    return;
+  }
+  document.getElementById('agentNote').textContent = '중앙값 · 규칙 실행은 LLM을 거치지 않아 0토큰 · 이전 방식은 알림을 받은 LLM이 도구로 실행하던 때(11/20~26)';
+  const RULE_LABEL = { R1: 'R1 알림', R2: 'R2 알림', R3: 'R3 알림', resume: '정지 끝 알림', unknown: '규칙 미상 알림' };
+  const rows = [
+    { label: '규칙 실행 (gateway)', n: a.gatewayRuns, tokens: 0, cache: 0, cost: 0, zero: true },
+    ...a.alerts.map((x) => ({ label: RULE_LABEL[x.rule] ?? x.rule, n: x.count, tokens: x.medianTokens ?? 0, cache: x.medianCache ?? 0, cost: x.medianCost })),
+    ...(a.toolAlerts.count ? [{ label: '알림 (이전 방식)', n: a.toolAlerts.count, tokens: a.toolAlerts.medianTokens ?? 0, cache: a.toolAlerts.medianCache ?? 0, cost: a.toolAlerts.medianCost, calls: a.toolAlerts.medianCalls }] : []),
+    { label: '대화 1턴 (도구 안 씀)', n: a.chat.plain.turns, tokens: a.chat.plain.medianTokens ?? 0, cache: a.chat.plain.medianCache ?? 0, cost: a.chat.plain.medianCost },
+    { label: '대화 1턴 (도구 씀)', n: a.chat.withTools.turns, tokens: a.chat.withTools.medianTokens ?? 0, cache: a.chat.withTools.medianCache ?? 0, cost: a.chat.withTools.medianCost },
+  ];
+  const W = 640, L = 150, R = 150, rowH = 36, T = 6;
+  svg.setAttribute('viewBox', `0 0 ${W} ${T + rows.length * rowH}`);
+  const max = Math.max(1, ...rows.map((x) => x.tokens + x.cache));
+  const xs = (v) => ((W - L - R) * v) / max;
+  rows.forEach((row, i) => {
+    const y = T + i * rowH;
+    const bh = 16, by = y + (rowH - bh) / 2;
+    el(svg, 'text', { x: L - 10, y: by + 12, 'text-anchor': 'end', 'font-size': 12.5, fill: C('--ink') }, row.label);
+    el(svg, 'rect', { x: L, y: by, width: W - L - R, height: bh, rx: 4, fill: C('--card-soft') });
+    const wf = xs(row.tokens), wc = xs(row.cache);
+    if (wf > 0) el(svg, 'rect', { x: L, y: by, width: Math.max(wf - (wc > 0 ? 2 : 0), 2), height: bh, rx: 4, fill: ink });
+    if (wc > 0) el(svg, 'rect', { x: L + wf, y: by, width: wc, height: bh, rx: 4, fill: hatch(ink) });
+    const value = row.zero ? '0 · LLM 없음' : `${compact(row.tokens)}${row.cache ? ` + 캐시 ${compact(row.cache)}` : ''} · ${usd(row.cost)}`;
+    el(svg, 'text', { x: W - R + 10, y: by + 12, 'font-size': 12, fill: C('--ink-2') }, value);
+    const hit = el(svg, 'rect', { x: 0, y, width: W, height: rowH, class: 'hit' });
+    hit.addEventListener('mousemove', (e) => showTip(e, `<b>${row.label}</b> · ${row.n}건<br>새로 처리 ${Math.round(row.tokens).toLocaleString()}토큰<br>캐시 ${Math.round(row.cache).toLocaleString()}토큰<br>비용 ${usd(row.cost)}${row.calls ? `<br>LLM 호출 ${row.calls}번` : ''}`));
+    hit.addEventListener('mouseleave', hideTip);
+  });
+
+  document.getElementById('agentPeriod').textContent = `${md(a.period.from)} ~ ${md(a.period.to)} · Gemini · OpenClaw 기록 기준`;
+  document.getElementById('agentCost').textContent = `$${a.totalCost.toFixed(2)}`;
+  const ul = document.getElementById('agentStats');
+  clear(ul);
+  const stat = (k, v) => { const li = h('li'); li.append(h('span', 'k', k), h('span', 'v', v)); ul.append(li); };
+  stat('LLM 호출', `${a.calls}번`);
+  stat('실패 (0토큰)', `${a.failed.count}번 · ${pct(a.failed.count, a.calls)}%`);
+  stat('알림 있던 날 하루 평균', usd(a.alertCostPerDay));
+  stat('단가로 추정한 비용', usd(a.estimatedCost));
+  const kinds = Object.entries(a.failed.byKind).map(([k, v]) => `${ERROR_KIND[k] ?? k} ${v}`).join(' · ');
+  if (kinds) { const li = h('li'); li.style.gridColumn = '1 / -1'; li.append(h('span', 'k', `실패 원인: ${kinds}`)); ul.append(li); }
+  const note = h('li'); note.style.gridColumn = '1 / -1'; note.append(h('span', 'k', '임베딩 호출은 기록에 없어 빠져요')); ul.append(note);
+}
+
 function endText(it) {
   if (it.end === 'running') return '진행 중';
   if (it.end === 'closed_now') return "배너에서 '지금 닫기'";
@@ -630,6 +694,7 @@ function renderAll() {
   renderTimeline(r);
   renderAcceptance(r);
   renderTools(r);
+  renderAgent(r);
 }
 
 async function load() {
