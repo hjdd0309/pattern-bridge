@@ -164,5 +164,27 @@ function initSchema(db: Database.Database): void {
       value      TEXT    NOT NULL,
       updated_at INTEGER NOT NULL
     );
+
+    -- Every call to the 바른생활지킴이 MCP tools, for the dashboard. Tool name,
+    -- time and outcome only: arguments are never stored. caller: gateway (a
+    -- rule's own run through OpenClaw) or agent (the user in chat).
+    CREATE TABLE IF NOT EXISTS tool_calls (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      tool            TEXT    NOT NULL,
+      called_at       INTEGER NOT NULL,
+      ok              INTEGER NOT NULL,
+      caller          TEXT    NOT NULL,
+      intervention_id INTEGER,
+      reason          TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_tool_calls_time ON tool_calls (called_at);
   `);
+  addColumn(db, "interventions", "mode", "TEXT"); // demo | real; NULL = recorded before this column (test runs)
+}
+
+/** ALTER TABLE ADD COLUMN for DBs created before the column existed. */
+function addColumn(db: Database.Database, table: string, column: string, type: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 }

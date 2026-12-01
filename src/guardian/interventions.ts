@@ -1,4 +1,5 @@
 import { getDb } from "../db/schema.js";
+import { getConfig } from "./config.js";
 
 // Storage for interventions (the interventions table).
 //
@@ -9,6 +10,9 @@ import { getDb } from "../db/schema.js";
 //              original deadline (plan.cancelAt), otherwise it is cancelled.
 //   executed — the action ran (executed_by: gateway | agent | fallback | message)
 //   cancelled — cancel_reason says why
+//
+// mode records whether demo values were in force (demo | real), so test runs
+// and real use can be told apart later. Rows from before the column: NULL.
 
 /** R2_REQUEST: focus mode the user asked for in chat (start_focus_now), not a rule's decision. */
 export type Rule = "R1" | "R2" | "R2_REQUEST" | "R3";
@@ -51,12 +55,14 @@ export type Intervention = {
   result: Record<string, unknown>;
   outcomeGrp: string | null;
   outcomeAt: number | null;
+  mode: "demo" | "real" | null;
 };
 
 type Row = {
   id: number; rule: Rule; status: Status; decided_at: number; grace_until: number | null;
   paused_remaining: number | null; executed_at: number | null; executed_by: ExecutedBy | null;
   cancel_reason: string | null; plan: string; result: string; outcome_grp: string | null; outcome_at: number | null;
+  mode: "demo" | "real" | null;
 };
 
 function parse(s: string): Record<string, unknown> {
@@ -72,8 +78,12 @@ function toIntervention(r: Row): Intervention {
     id: r.id, rule: r.rule, status: r.status, decidedAt: r.decided_at, graceUntil: r.grace_until,
     pausedRemaining: r.paused_remaining, executedAt: r.executed_at, executedBy: r.executed_by,
     cancelReason: r.cancel_reason, plan: parse(r.plan) as Plan, result: parse(r.result),
-    outcomeGrp: r.outcome_grp, outcomeAt: r.outcome_at,
+    outcomeGrp: r.outcome_grp, outcomeAt: r.outcome_at, mode: r.mode,
   };
+}
+
+function currentMode(): "demo" | "real" {
+  return getConfig().demo.enabled ? "demo" : "real";
 }
 
 export function createIntervention(rule: Rule, plan: Plan, graceMs: number, now: number): Intervention {
@@ -81,8 +91,8 @@ export function createIntervention(rule: Rule, plan: Plan, graceMs: number, now:
   const fullPlan: Plan = { ...plan, cancelAt: graceUntil };
   const id = Number(
     getDb()
-      .prepare(`INSERT INTO interventions (rule, status, decided_at, grace_until, plan) VALUES (?, 'pending', ?, ?, ?)`)
-      .run(rule, now, graceUntil, JSON.stringify(fullPlan)).lastInsertRowid,
+      .prepare(`INSERT INTO interventions (rule, status, decided_at, grace_until, plan, mode) VALUES (?, 'pending', ?, ?, ?, ?)`)
+      .run(rule, now, graceUntil, JSON.stringify(fullPlan), currentMode()).lastInsertRowid,
   );
   return getIntervention(id)!;
 }
@@ -92,10 +102,10 @@ export function recordExecuted(rule: Rule, plan: Plan, by: ExecutedBy, result: R
   const id = Number(
     getDb()
       .prepare(`
-        INSERT INTO interventions (rule, status, decided_at, executed_at, executed_by, plan, result)
-        VALUES (?, 'executed', ?, ?, ?, ?, ?)
+        INSERT INTO interventions (rule, status, decided_at, executed_at, executed_by, plan, result, mode)
+        VALUES (?, 'executed', ?, ?, ?, ?, ?, ?)
       `)
-      .run(rule, now, now, by, JSON.stringify(plan), JSON.stringify(result)).lastInsertRowid,
+      .run(rule, now, now, by, JSON.stringify(plan), JSON.stringify(result), currentMode()).lastInsertRowid,
   );
   return getIntervention(id)!;
 }

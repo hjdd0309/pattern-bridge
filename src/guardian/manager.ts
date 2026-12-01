@@ -219,9 +219,10 @@ export async function closeNow(id: number, now: number): Promise<boolean> {
   return dispatch(id, now);
 }
 
+/** by: who asked (the rule's own gateway run, or the agent in chat); logged by the MCP server. */
 export type AgentRequest =
-  | { ok: true; id: number; rule: Rule; executedNow: boolean }
-  | { ok: false; reason: "no_active_intervention" | "not_active" | "wrong_rule" };
+  | { ok: true; id: number; rule: Rule; executedNow: boolean; by: ExecutedBy }
+  | { ok: false; reason: "no_active_intervention" | "not_active" | "wrong_rule"; id?: number; by: ExecutedBy };
 
 /**
  * An MCP tool asked to run a running R1/R2 now: either the rule's own run that
@@ -231,13 +232,13 @@ export type AgentRequest =
  */
 export async function requestByAgent(rule: "R1" | "R2", id: number | undefined, now: number): Promise<AgentRequest> {
   const it = id === undefined ? activeInterventions().find((x) => x.rule === rule) : getIntervention(id);
-  if (!it) return { ok: false, reason: id === undefined ? "no_active_intervention" : "not_active" };
-  if (it.rule !== rule) return { ok: false, reason: "wrong_rule" };
-  if (it.status !== "pending" && it.status !== "paused") return { ok: false, reason: "not_active" };
+  if (!it) return { ok: false, reason: id === undefined ? "no_active_intervention" : "not_active", by: "agent" };
   const by: ExecutedBy = dispatching.has(it.id) ? "gateway" : "agent";
+  if (it.rule !== rule) return { ok: false, reason: "wrong_rule", id: it.id, by };
+  if (it.status !== "pending" && it.status !== "paused") return { ok: false, reason: "not_active", id: it.id, by };
   if (by === "agent") console.log(`[intervention] #${it.id} ${rule} run requested by agent`);
   const executedNow = await runIntervention(it.id, by, now);
-  return { ok: true, id: it.id, rule, executedNow };
+  return { ok: true, id: it.id, rule, executedNow, by };
 }
 
 export const SNOOZE_MAX_MINUTES = 10;

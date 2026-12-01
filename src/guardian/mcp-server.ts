@@ -10,6 +10,7 @@ import { activeInterventions, getIntervention, type Intervention } from "./inter
 import { requestByAgent, snooze, SNOOZE_MAX_MINUTES, startFocusNow, step, type AgentRequest } from "./manager.js";
 import { pauseStatus, resume, setPause, type PausePreset } from "./pause.js";
 import { explainIntervention, todaySummary } from "./summary.js";
+import { logToolCall, type ToolCaller } from "./tool-log.js";
 
 // 바른생활지킴이 MCP server: the tools OpenClaw may call.
 //
@@ -21,6 +22,9 @@ import { explainIntervention, todaySummary } from "./summary.js";
 // one tool that starts something new (focus mode the user asked for); the rest
 // are pause/resume, status, and read-only explanations (summary.ts). Arguments are numbers and fixed words; answers
 // carry rules, states and times only — never URLs, titles or file paths.
+//
+// Every call is logged to tool_calls (name, time, outcome, caller; no
+// arguments) for the dashboard.
 //
 // Streamable HTTP on 127.0.0.1, stateless (a fresh server per request),
 // Bearer token required, browsers (Origin header) and foreign Host names
@@ -88,6 +92,23 @@ function result(data: unknown, isError = false) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }], isError };
 }
 
+type ToolResult = ReturnType<typeof result>;
+
+/** Logs the call and passes the result through. */
+function logged(
+  tool: string,
+  res: ToolResult,
+  opts: { caller?: ToolCaller; id?: number | null; reason?: string | null } = {},
+): ToolResult {
+  logToolCall(tool, !res.isError, opts.caller ?? "agent", opts.id ?? null, opts.reason ?? null);
+  return res;
+}
+
+function loggedAction(tool: string, r: AgentRequest): ToolResult {
+  const caller: ToolCaller = r.by === "gateway" ? "gateway" : "agent";
+  return logged(tool, actionResult(r), { caller, id: r.id ?? null, reason: r.ok ? null : r.reason });
+}
+
 function actionResult(r: AgentRequest) {
   if (!r.ok) {
     const why = {
@@ -110,25 +131,28 @@ export function buildMcpServer(): McpServer {
   server.registerTool("close_entertainment_tabs", {
     description: "진행 중인 R1(오락 연속) 개입을 지금 바로 실행합니다: 오락 탭 정리.",
     inputSchema: actionArgs,
-  }, async ({ interventionId }) => actionResult(await requestByAgent("R1", interventionId, Date.now())));
+  }, async ({ interventionId }) => loggedAction("close_entertainment_tabs", await requestByAgent("R1", interventionId, Date.now())));
 
   server.registerTool("start_focus_mode", {
     description: "진행 중인 R2(생산 부족) 개입을 지금 바로 실행합니다: 생산 모드(오락 탭 정리, 창 최소화, 작업 창 열기).",
     inputSchema: actionArgs,
-  }, async ({ interventionId }) => actionResult(await requestByAgent("R2", interventionId, Date.now())));
+  }, async ({ interventionId }) => loggedAction("start_focus_mode", await requestByAgent("R2", interventionId, Date.now())));
 
   server.registerTool("start_focus_now", {
     description: "진행 중인 R2가 없을 때, 사용자가 직접 요청한 생산 모드(오락 탭 정리, 창 최소화, 작업 창 열기)를 바로 켭니다. 10분에 1번. 진행 중인 R1은 취소됩니다.",
   }, async () => {
+    const tool = "start_focus_now";
     const r = await startFocusNow(Date.now());
     if (!r.ok) {
       const message = r.reason === "r2_active"
         ? "진행 중인 R2가 있습니다. start_focus_mode로 그 개입을 실행하세요."
         : `방금 생산 모드를 켰습니다. ${Math.ceil((r.retryInSeconds ?? 0) / 60)}분 뒤에 다시 켤 수 있습니다.`;
-      return result({ ok: false, reason: r.reason, message }, true);
+      return logged(tool, result({ ok: false, reason: r.reason, message }, true), { reason: r.reason });
     }
-    if (!r.executed) return result({ ok: false, reason: "execution_failed", id: r.id, message: "생산 모드를 켜지 못했습니다 (브라우저 확장 연결 확인 필요)." }, true);
-    return result(r);
+    if (!r.executed) {
+      return logged(tool, result({ ok: false, reason: "execution_failed", id: r.id, message: "생산 모드를 켜지 못했습니다 (브라우저 확장 연결 확인 필요)." }, true), { id: r.id, reason: "execution_failed" });
+    }
+    return logged(tool, result(r), { id: r.id });
   });
 
   server.registerTool("snooze_intervention", {
@@ -138,6 +162,7 @@ export function buildMcpServer(): McpServer {
       ...actionArgs,
     },
   }, async ({ minutes, interventionId }) => {
+    const tool = "snooze_intervention";
     const r = await snooze(interventionId, minutes, Date.now());
     if (!r.ok) {
       const why = {
@@ -149,9 +174,9 @@ export function buildMcpServer(): McpServer {
         already_snoozed_today: "이 규칙은 오늘 이미 한 번 미뤘습니다.",
         already_running: "지금 실행되는 중이라 미룰 수 없습니다.",
       }[r.reason];
-      return result({ ok: false, reason: r.reason, message: why }, true);
+      return logged(tool, result({ ok: false, reason: r.reason, message: why }, true), { id: interventionId ?? null, reason: r.reason });
     }
-    return result(r);
+    return logged(tool, result(r), { id: r.id });
   });
 
   server.registerTool("get_intervention", {
@@ -159,7 +184,7 @@ export function buildMcpServer(): McpServer {
   }, async () => {
     const now = Date.now();
     const last = latestFinished();
-    return result({ active: activeInterventions().map((it) => view(it, now)), latest: last ? view(last, now) : null });
+    return logged("get_intervention", result({ active: activeInterventions().map((it) => view(it, now)), latest: last ? view(last, now) : null }));
   });
 
   server.registerTool("explain_intervention", {
@@ -169,12 +194,14 @@ export function buildMcpServer(): McpServer {
     },
   }, async ({ interventionId }) => {
     const r = explainIntervention(interventionId, Date.now());
-    return r ? result(r) : result({ ok: false, message: "그 개입은 없습니다. get_intervention으로 ID를 확인하세요." }, true);
+    return logged("explain_intervention", r ? result(r) : result({ ok: false, message: "그 개입은 없습니다. get_intervention으로 ID를 확인하세요." }, true), {
+      id: interventionId, reason: r ? null : "not_found",
+    });
   });
 
   server.registerTool("get_today_summary", {
     description: "오늘(새벽 5시부터) 활동 시간(그룹·카테고리별), 평소 대비 생산 시간, 개입 횟수와 결과, 일시 정지 상태를 요약합니다.",
-  }, async () => result(todaySummary(Date.now())));
+  }, async () => logged("get_today_summary", result(todaySummary(Date.now()))));
 
   server.registerTool("pause_interventions", {
     description: "개입을 일시 정지합니다. 진행 중인 개입은 취소됩니다. preset 또는 minutes 중 하나만 넣으세요.",
@@ -183,27 +210,30 @@ export function buildMcpServer(): McpServer {
       minutes: z.number().int().optional().describe(`1~${getConfig().pause.maxMinutes}분`),
     },
   }, async ({ preset, minutes }) => {
-    if ((preset === undefined) === (minutes === undefined)) return result({ ok: false, message: "preset과 minutes 중 하나만 넣으세요." }, true);
+    const tool = "pause_interventions";
+    if ((preset === undefined) === (minutes === undefined)) {
+      return logged(tool, result({ ok: false, message: "preset과 minutes 중 하나만 넣으세요." }, true), { reason: "bad_args" });
+    }
     const now = Date.now();
     try {
       setPause((preset ?? minutes) as PausePreset | number, "agent", now);
     } catch (err) {
-      return result({ ok: false, message: err instanceof Error ? err.message : String(err) }, true);
+      return logged(tool, result({ ok: false, message: err instanceof Error ? err.message : String(err) }, true), { reason: "bad_args" });
     }
     await step(now); // cancel running interventions right away
-    return result({ ok: true, ...pauseView(now) });
+    return logged(tool, result({ ok: true, ...pauseView(now) }));
   });
 
   server.registerTool("resume_interventions", {
     description: "일시 정지를 풀고 개입을 다시 켭니다.",
   }, async () => {
     resume("agent");
-    return result({ ok: true, ...pauseView(Date.now()) });
+    return logged("resume_interventions", result({ ok: true, ...pauseView(Date.now()) }));
   });
 
   server.registerTool("get_pause_status", {
     description: "지금 개입이 일시 정지 중인지, 언제까지인지 봅니다.",
-  }, async () => result(pauseView(Date.now())));
+  }, async () => logged("get_pause_status", result(pauseView(Date.now()))));
 
   return server;
 }
