@@ -600,7 +600,7 @@ function renderTools(r) {
 // ── page ────────────────────────────────────────────────────────────────
 
 function renderStatus(r) {
-  // collector beats every 30 s, guardian every 5 s: allow a few missed beats.
+  // collector and guardian both beat every 5 s: allow a few missed beats.
   const set = (id, name, at, limitMs, extra) => {
     const pill = document.getElementById(id);
     const alive = !!at && r.generatedAt - at < limitMs;
@@ -609,7 +609,7 @@ function renderStatus(r) {
     pill.lastChild.textContent = alive ? `${name}${extra ?? ''}` : `${name} 꺼짐`;
     pill.title = at ? `마지막 신호 ${mdhm(at)}` : '신호 없음';
   };
-  set('collectorPill', 'collector', r.status.collectorAt, 75_000);
+  set('collectorPill', 'collector', r.status.collectorAt, 15_000);
   set('guardianPill', 'guardian', r.status.guardianAt, 15_000, r.status.guardianDemo ? ' · 데모 모드' : '');
   document.getElementById('updated').textContent = `${mdhm(r.generatedAt)} 기준`;
 }

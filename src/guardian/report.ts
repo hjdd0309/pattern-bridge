@@ -59,7 +59,7 @@ export type Report = {
   generatedAt: number;
   demoConfig: boolean;
   /**
-   * Last sign of life: the collector heartbeat (every 30 s) and the guardian's
+   * Last sign of life: the collector heartbeat (every 5 s) and the guardian's
    * alive mark (every 5 s, removed on a clean stop), with its demo flag.
    */
   status: { collectorAt: number | null; guardianAt: number | null; guardianDemo: boolean | null };
