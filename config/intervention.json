@@ -75,9 +75,18 @@
   },
 
   "privacy": {
+    "_comment": "Sensitive sites are stored as domain + category only, from the moment they are collected: the URL is cut to https://<domain>/ and the title is dropped. A site is sensitive when its domain is (or is under) one in sensitiveDomains, or its category is in sensitiveCategories. Read by the collector at start-up.",
     "rawRetentionDays": 30,
     "minuteRetentionDays": 90,
-    "sensitiveDomains": []
+    "sensitiveCategories": ["finance"],
+    "sensitiveDomains": [
+      "kbstar.com", "shinhan.com", "wooribank.com", "kebhana.com", "hanabank.com", "ibk.co.kr",
+      "nonghyup.com", "kakaobank.com", "tossbank.com", "toss.im", "kbanknow.com",
+      "citibank.co.kr", "standardchartered.co.kr", "epostbank.go.kr",
+      "nhis.or.kr", "hira.or.kr", "snuh.org", "amc.seoul.kr", "severance.healthcare",
+      "samsunghospital.com", "cmcseoul.or.kr", "khmc.or.kr", "khnmc.or.kr",
+      "go.kr", "gov.kr"
+    ]
   },
 
   "pause": {

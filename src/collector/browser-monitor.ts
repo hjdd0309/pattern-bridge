@@ -2,6 +2,7 @@ import http from "http";
 import os from "os";
 import { config } from "../../config/config.js";
 import { logEvents, type EventInput } from "./log-event.js";
+import { isSensitive, sensitiveUrl } from "./sensitive.js";
 import { classify } from "./classifier.js";
 import { extensionOrigin, isExtensionRequest, TOKEN_HEADER, warnIfNoToken } from "../security/extension-auth.js";
 
@@ -132,9 +133,13 @@ function toTabEvent(event: string, t: Record<string, unknown>, browser: string):
   const category = classify({ url: rawUrl, title: rawTitle });
   // Local files: classify by the real path, but never store it (folders and
   // file names are personal). Only the extension is kept.
+  // Sensitive sites (banks, hospitals, government; sensitive.ts): classify by
+  // the real URL and title, store the domain only. The log line below prints
+  // the stored URL, so it shows the domain only too.
   const local = isLocalFile(rawUrl);
-  const url = local ? localPlaceholder(rawUrl) : rawUrl;
-  const title = local ? "" : rawTitle;
+  const sensitive = !local && isSensitive(rawUrl, category.category);
+  const url = local ? localPlaceholder(rawUrl) : sensitive ? sensitiveUrl(rawUrl) : rawUrl;
+  const title = local || sensitive ? "" : rawTitle;
   return {
     userId: USER_ID,
     action: "browser_tab",
