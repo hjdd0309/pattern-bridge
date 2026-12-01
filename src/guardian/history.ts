@@ -27,7 +27,19 @@ export type DayStats = {
   active: number;
   /** Productive minutes in each clock hour (index 0-23). */
   productiveByHour: number[];
+  /**
+   * Minutes per category at the PC (idle left out), keyed "category" or
+   * "category/subcategory", with the group each belongs to. For the
+   * dashboard; rounded per key, so the sum can differ from `active` by a few.
+   */
+  byCategory: Record<string, { grp: MinuteGroup; minutes: number }>;
 };
+
+/** "category/subcategory", "category", or "other". */
+export function categoryKey(category: string | null | undefined, subcategory: string | null | undefined): string {
+  if (!category) return "other";
+  return subcategory ? `${category}/${subcategory}` : category;
+}
 
 function emptyMinutes(): Record<MinuteGroup, number> {
   return { entertainment: 0, productive: 0, leisure: 0, neutral: 0, unclassified: 0, idle: 0 };
@@ -53,10 +65,15 @@ export function shiftDays(dayStart: number, n: number): number {
 /** Credits activity_minutes rows and returns the set of minutes they cover. */
 function fromMinutes(db: Database.Database, dayStart: number, dayEnd: number, stats: DayStats): Set<number> {
   const rows = db
-    .prepare("SELECT minute_start, grp FROM activity_minutes WHERE minute_start >= ? AND minute_start < ?")
-    .all(dayStart, dayEnd) as Array<{ minute_start: number; grp: MinuteGroup }>;
+    .prepare("SELECT minute_start, grp, category, subcategory FROM activity_minutes WHERE minute_start >= ? AND minute_start < ?")
+    .all(dayStart, dayEnd) as Array<{ minute_start: number; grp: MinuteGroup; category: string | null; subcategory: string | null }>;
   for (const r of rows) {
     stats.minutes[r.grp]++;
+    if (r.grp !== "idle") {
+      const key = categoryKey(r.category, r.subcategory);
+      const c = (stats.byCategory[key] ??= { grp: r.grp, minutes: 0 });
+      c.minutes++;
+    }
     if (r.grp === "productive") {
       const h = new Date(r.minute_start).getHours();
       stats.productiveByHour[h] = (stats.productiveByHour[h] ?? 0) + 1;
@@ -90,6 +107,7 @@ function fromEvents(
 
   const ms = emptyMinutes();
   const productiveMsByHour = new Array<number>(24).fill(0);
+  const catMs = new Map<string, { grp: MinuteGroup; ms: number }>();
   let credited = false;
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
@@ -102,8 +120,10 @@ function fromEvents(
       m = JSON.parse(row.metadata) as Record<string, unknown>;
     } catch { /* unreadable row counts as unclassified */ }
     const category = typeof m["category"] === "string" ? m["category"] : null;
+    const subcategory = typeof m["subcategory"] === "string" ? m["subcategory"] : null;
     const app = typeof m["app"] === "string" ? m["app"] : null;
     const grp: MinuteGroup = isLockApp(cfg, app) ? "idle" : groupOf(cfg, category);
+    const key = categoryKey(category, subcategory);
     // Walk the segment minute by minute (it is at most IDLE_GAP_MS long),
     // skipping minutes the live tracker already judged.
     for (let t = from; t < to; ) {
@@ -111,6 +131,11 @@ function fromEvents(
       const end = Math.min(to, minute + MINUTE_MS);
       if (!covered.has(minute)) {
         ms[grp] += end - t;
+        if (grp !== "idle") {
+          const c = catMs.get(key) ?? { grp, ms: 0 };
+          c.ms += end - t;
+          catMs.set(key, c);
+        }
         if (grp === "productive") {
           const h = new Date(t).getHours();
           productiveMsByHour[h] = (productiveMsByHour[h] ?? 0) + (end - t);
@@ -121,6 +146,12 @@ function fromEvents(
     }
   }
   for (const g of Object.keys(ms) as MinuteGroup[]) stats.minutes[g] += Math.round(ms[g] / MINUTE_MS);
+  for (const [key, c] of catMs) {
+    const minutes = Math.round(c.ms / MINUTE_MS);
+    if (minutes === 0) continue;
+    const slot = (stats.byCategory[key] ??= { grp: c.grp, minutes: 0 });
+    slot.minutes += minutes;
+  }
   productiveMsByHour.forEach((v, h) => {
     stats.productiveByHour[h] = (stats.productiveByHour[h] ?? 0) + Math.round(v / MINUTE_MS);
   });
@@ -137,6 +168,7 @@ export function statsForDay(db: Database.Database, cfg: GuardianConfig, userId: 
     minutes: emptyMinutes(),
     active: 0,
     productiveByHour: new Array<number>(24).fill(0),
+    byCategory: {},
   };
   const covered = fromMinutes(db, dayStart, dayEnd, stats);
   const usedEvents = fromEvents(db, cfg, userId, dayStart, dayEnd, stats, covered);

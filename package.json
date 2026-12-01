@@ -29,7 +29,8 @@
     "guardian:logs": "pm2 logs pattern-bridge-guardian",
     "shortcut": "powershell -ExecutionPolicy Bypass -File scripts\\create-shortcut.ps1",
     "test": "echo \"Error: no test specified\" && exit 1",
-    "guardian:trigger": "tsx scripts/guardian-trigger.ts"
+    "guardian:trigger": "tsx scripts/guardian-trigger.ts",
+    "guardian:report": "tsx scripts/guardian-report.ts"
   },
   "keywords": [],
   "author": "",

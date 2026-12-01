@@ -85,6 +85,12 @@ export function computeBaseline(cfg: GuardianConfig, days: DayStats[], todayStar
   return { dayStart: todayStart, computedAt: now, weekday: of("weekday"), weekend: of("weekend") };
 }
 
+/** The guardian's cached baseline if it is for this day, without computing or saving one (for read-only reports). */
+export function getBaselineCached(todayStart: number): Baseline | null {
+  const cached = getState<Baseline>("baseline");
+  return cached && cached.dayStart === todayStart ? cached : null;
+}
+
 /** Cached baseline for today, recomputed when the guardian day changes. */
 export function getBaseline(db: Database.Database, cfg: GuardianConfig, userId: string, todayStart: number, now = Date.now()): Baseline {
   const cached = getState<Baseline>("baseline");
