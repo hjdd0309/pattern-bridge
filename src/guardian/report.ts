@@ -26,6 +26,7 @@ export type ActivityDay = {
   dayType: "weekday" | "weekend";
   minutes: Record<MinuteGroup, number>;
   active: number;
+  categories: CategoryRow[];
 };
 
 export type CategoryRow = { key: string; grp: MinuteGroup; minutes: number };
@@ -57,6 +58,11 @@ export type TimelineItem = {
 export type Report = {
   generatedAt: number;
   demoConfig: boolean;
+  /**
+   * Last sign of life: the collector heartbeat (every 30 s) and the guardian's
+   * alive mark (every 5 s, removed on a clean stop), with its demo flag.
+   */
+  status: { collectorAt: number | null; guardianAt: number | null; guardianDemo: boolean | null };
   today: {
     day: string;
     minutes: Record<MinuteGroup, number>;
@@ -352,12 +358,19 @@ export function buildReport(now = Date.now()): Report {
   const week: DayStats[] = [];
   for (let k = 6; k >= 0; k--) week.push(k === 0 ? today : statsForDay(db, cfg, USER_ID, shiftDays(todayStart, -k)));
 
+  const collector = db.prepare("SELECT updated_at AS t FROM collector_status WHERE id = 1").get() as { t: number } | undefined;
+  const guardian = db.prepare("SELECT value, updated_at AS t FROM guardian_state WHERE key = 'guardianAlive'").get() as { value: string; t: number } | undefined;
+  let guardianDemo: boolean | null = null;
+  try {
+    guardianDemo = guardian ? !!(JSON.parse(guardian.value) as { demo?: boolean }).demo : null;
+  } catch { /* unreadable mark */ }
   return {
     generatedAt: now,
     demoConfig: cfg.demo.enabled,
+    status: { collectorAt: collector?.t ?? null, guardianAt: guardian?.t ?? null, guardianDemo },
     today: { day: today.day, minutes: today.minutes, categories: categoryRows([today]) },
     week: {
-      days: week.map((d) => ({ day: d.day, dayType: d.dayType, minutes: d.minutes, active: d.active })),
+      days: week.map((d) => ({ day: d.day, dayType: d.dayType, minutes: d.minutes, active: d.active, categories: categoryRows([d]) })),
       categories: categoryRows(week),
     },
     productive: productiveCurve(db, cfg, today, now),

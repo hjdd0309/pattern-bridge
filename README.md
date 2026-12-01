@@ -131,11 +131,11 @@ pattern-bridge/
 │   ├── trigger/          # OpenClaw 웹훅 클라이언트
 │   ├── db/               # SQLite 스키마
 │   ├── analyzer/         # (이전 방향) 패턴 엔진, 놓침 감지
-│   └── ui/               # Electron 대시보드
+│   └── ui/               # Electron 대시보드 (분석·개입 탭, 데이터는 guardian/report.ts)
 ├── browser-extension/    # 크롬 계열 확장 (Manifest V3)
 ├── config/               # categories.json (분류), intervention.json (개입 정책)
 ├── openclaw/workspace/   # OpenClaw 에이전트 지침 파일 (npm run openclaw:workspace로 복사)
-├── scripts/              # 데모 DB, R2 수동 실행, 창 제목 정리, 데이터셋 변환
+├── scripts/              # 데모 DB, R2 수동 실행, 리포트·리플레이, 창 제목 정리, 데이터셋 변환
 ├── docs/                 # 테스트 시나리오, 프라이버시 설계, OpenClaw 연동 설정
 └── ecosystem.config.cjs  # PM2 (collector, guardian)
 ```
@@ -194,6 +194,28 @@ npm run guardian:dev
 npm run start:all
 ```
 
+### 대시보드와 리포트
+
+```cmd
+:: 과거 기록 리플레이 (처음 한 번, 데이터가 바뀌면 다시)
+npm run guardian:replay
+
+:: 대시보드 창
+npm run ui
+
+:: 같은 숫자를 터미널로 (--with-sim: 시뮬레이션 포함, --json: JSON)
+npm run guardian:report
+```
+
+대시보드는 collector·guardian이 남긴 기록을 읽기만 합니다. guardian이 꺼져 있어도 열 수 있습니다.
+
+- **분석 탭**: 오늘 생산 시간과 평소 대비 비율, 하루 완료선까지 남은 양, 최근 7일 그룹별 시간(날짜를 누르면 상세 카테고리), 평소 대비 생산 곡선(R2 경고선, 완료선)
+- **개입 탭**: 날짜별 개입, 수용 비율(유예 중 스스로 그만둠, '지금 닫기'), 실행 경로(gateway·agent·fallback)와 지연, 최근 타임라인, 미룸·일시 정지 같은 회피 신호, 도구 사용 횟수
+- **실측 / 실측 + 시뮬레이션**: 실측은 이 PC에서 실제로 일어난 개입입니다. 기록마다 테스트 기간(데모 값), 데모 모드, 실사용 중 어디에서 생겼는지 표시합니다. 시뮬레이션은 `guardian:replay`가 guardian을 켜기 전의 기록에 같은 규칙과 기본값을 적용해 계산한 시뮬레이션이고, 빗금으로 표시합니다.
+  - 시뮬레이션은 개입 뒤에도 기록된 활동이 그대로 이어졌다고 가정합니다. 그래서 모든 개입을 무시한 사람 기준의 상한이고, 수용·실행 경로 지표에는 넣지 않습니다.
+  - 기간이 실측과 겹치지 않게 guardian이 처음 판정한 시점에서 멈추고, 실제 개입 기록(`interventions`)은 건드리지 않습니다.
+- MCP 도구 호출은 도구 이름, 시각, 성공 여부, 호출 주체만 `tool_calls`에 기록합니다. 인자 내용은 저장하지 않습니다.
+
 ---
 
 ## 📊 수집 데이터
@@ -225,8 +247,9 @@ npm run start:all
 | 0~2 | collector 정리, 1분 판정과 활동 추적, R2 기준선과 하루 요약 | ✅ |
 | 3 | 규칙 엔진 (R1·R2·R3), 개입 상태 관리, OpenClaw 메시지 | ✅ |
 | 4 | 크롬 확장 연동, 배너·탭 정리·생산 모드 실행기, 일시 정지 (실제 브라우저 시나리오 A~J 통과) | ✅ |
-| 5 | 바른생활지킴이 MCP 서버, 규칙 실행의 OpenClaw Gateway 경유와 fallback, 디스코드 대화로 정지·재개·상태·지금 닫기 | 구현 완료, 실사용 시나리오 K~P 예정 |
-| 6 | CLI 정지·상태, 데모 값 조정, 평가 리포트 (행동 전환율, agent/fallback 비율) | 예정 |
+| 5 | 바른생활지킴이 MCP 서버, 규칙 실행의 OpenClaw Gateway 경유와 fallback, 디스코드 대화 도구 (정지·재개·상태·지금 닫기·미룸·생산 모드 요청·설명·하루 요약), 실사용 시나리오 K~R 통과 | ✅ |
+| 6 | 평가 리포트와 대시보드 (수용·회피, 실행 경로, 리플레이 시뮬레이션) | ✅ |
+| 6 | CLI 정지·상태, 데모 값 조정, 민감 도메인 | 예정 |
 
 ---
 
@@ -252,12 +275,7 @@ npm run start:all
 
 카테고리 규칙은 `config/categories.json`에 있고, 위에서부터 순서대로 검사해 처음 맞는 규칙을 적용합니다. 익명화 사본은 `python scripts/anonymize-data.py`로 다시 만들 수 있습니다. 시연용 소량 DB는 `dataset/pattern-bridge-demo-anon.sqlite`(이벤트 692건)입니다.
 
-이 DB로 대시보드를 바로 열려면:
-
-```cmd
-set DB_PATH=dataset/pattern-bridge-anon.sqlite
-npm run ui
-```
+이 데이터로 대시보드를 보려면 `npm run demo-db`로 `data/`에 사본을 만든 다음 `npm run guardian:replay`, `npm run ui`를 실행합니다. 대시보드나 리플레이가 `dataset/` 파일을 직접 열면 표가 추가되니, `DB_PATH`를 `dataset/` 파일로 지정하지 마세요.
 
 ### 공개 PC 데이터셋
 
