@@ -238,7 +238,7 @@ npm run guardian:report
 - 이 규칙 전에 쌓인 기록은 `npm run redact-titles`로 정리할 수 있습니다.
 - 30일이 지난 원시 텍스트(제목, 전체 URL, 경로)는 도메인과 카테고리만 남깁니다.
 
-자세한 내용은 [docs/privacy-design.md](docs/privacy-design.md)에 있습니다.
+자세한 내용은 프라이버시 설계 문서([한국어](docs/privacy-design.ko.md), [English](docs/privacy-design.md))에 있습니다.
 
 ---
 
@@ -252,7 +252,9 @@ npm run guardian:report
 | 5 | 바른생활지킴이 MCP 서버, 규칙 실행의 OpenClaw Gateway 경유와 fallback, 디스코드 대화 도구 (정지·재개·상태·지금 닫기·미룸·생산 모드 요청·설명·하루 요약), 실사용 시나리오 K~R 통과 | ✅ |
 | 6 | 평가 리포트와 대시보드 (수용·회피, 실행 경로, 리플레이 시뮬레이션) | ✅ |
 | 6 | 민감 도메인 (수집할 때 도메인만 저장), 창 제목 저장 중단 | ✅ |
-| 6 | CLI 정지·상태, 데모 값 조정 | 예정 |
+| 6 | 프라이버시 설계 문서 개정 (한국어·영어) | ✅ |
+| 6 | 데모 값 조정 | 예정 |
+| – | CLI 정지·재개·상태 | 하지 않음 (확장 팝업과 디스코드 대화로 이미 가능) |
 
 ---
 
