@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import os from "os";
 import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -80,6 +81,8 @@ export const config = {
     gatewayToken: process.env["OPENCLAW_GATEWAY_TOKEN"] ?? "",
     // After this the guardian runs the action itself (fallback).
     invokeTimeoutMs: Number(process.env["OPENCLAW_INVOKE_TIMEOUT_MS"]) || 5_000,
+    // OpenClaw's own agent database, read (never written) by npm run token-report.
+    agentDbPath: process.env["OPENCLAW_AGENT_DB"] || path.join(os.homedir(), ".openclaw", "agents", "main", "agent", "openclaw-agent.sqlite"),
   },
 
   scheduler: {

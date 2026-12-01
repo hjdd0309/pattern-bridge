@@ -195,8 +195,38 @@ function initSchema(db: Database.Database): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_sim_interventions_time ON sim_interventions (decided_at);
+
+    -- LLM calls the agent made, copied from OpenClaw's own records by
+    -- npm run token-report (src/guardian/token-usage.ts). Numbers and fixed
+    -- words only: no message text. Rebuilt on every run.
+    -- kind: alert (one webhook alert = one OpenClaw session) | chat (Discord).
+    -- rule: R1/R2/R3/resume for alerts, NULL if unknown. turn_at: for chat,
+    -- the time of the user message the call answers. tools: tool names called.
+    CREATE TABLE IF NOT EXISTS agent_usage (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      at              INTEGER NOT NULL,
+      kind            TEXT    NOT NULL,
+      session         TEXT    NOT NULL,
+      rule            TEXT,
+      intervention_id INTEGER,
+      turn_at         INTEGER,
+      input           INTEGER NOT NULL DEFAULT 0,
+      output          INTEGER NOT NULL DEFAULT 0,
+      cache_read      INTEGER NOT NULL DEFAULT 0,
+      cache_write     INTEGER NOT NULL DEFAULT 0,
+      total           INTEGER NOT NULL DEFAULT 0,
+      cost            REAL    NOT NULL DEFAULT 0,
+      cost_estimated  INTEGER NOT NULL DEFAULT 0,
+      ok              INTEGER NOT NULL,
+      error_kind      TEXT,
+      tools           TEXT,
+      model           TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_agent_usage_time ON agent_usage (at);
   `);
   addColumn(db, "interventions", "mode", "TEXT"); // demo | real; NULL = recorded before this column (test runs)
+  addColumn(db, "agent_usage", "cost_estimated", "INTEGER NOT NULL DEFAULT 0");
 }
 
 /** ALTER TABLE ADD COLUMN for DBs created before the column existed. */

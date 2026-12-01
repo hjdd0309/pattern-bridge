@@ -113,6 +113,8 @@ export type Report = {
     since: number | null;
     byTool: Array<{ tool: string; agent: number; gateway: number; failed: number }>;
   };
+  /** LLM use by the agent (npm run token-report → agent_usage). Empty until it runs. */
+  agent: AgentUsage;
   /** guardian:replay results (B). Empty when the replay was never run. */
   sim: {
     period: { from: number | null; to: number | null };
@@ -120,6 +122,40 @@ export type Report = {
     timeline: SimItem[];
     byDay: Array<{ day: string; R1: number; R2: number; R3: number }>;
   };
+};
+
+/** tokens = newly processed (input + output, thinking included); cache = cached input re-read (much cheaper). */
+export type TurnStats = { turns: number; medianTokens: number | null; medianCache: number | null; medianCost: number };
+
+export type AgentUsage = {
+  period: { from: number | null; to: number | null };
+  calls: number;
+  /** Newly processed tokens (input + output) and cached input, over all calls. */
+  totalTokens: number;
+  totalCache: number;
+  totalCost: number;
+  /** Failed LLM calls (recorded with 0 tokens) by cause. */
+  failed: { count: number; byKind: Record<string, number> };
+  /** Rule actions run through the Gateway: no LLM, 0 tokens. */
+  gatewayRuns: number;
+  /**
+   * Per alert (one OpenClaw session, retries included), by rule. Only alerts
+   * of the current design (the LLM writes a message; no tool calls).
+   */
+  alerts: Array<{ rule: string; count: number; medianTokens: number | null; medianCache: number | null; medianCost: number; medianCalls: number | null; totalCost: number }>;
+  /**
+   * Alerts from the first design, where the LLM that got the alert also ran
+   * the action with tools (11/20~26): same numbers, all rules together.
+   */
+  toolAlerts: { count: number; medianTokens: number | null; medianCache: number | null; medianCost: number; medianCalls: number | null };
+  /** Part of totalCost estimated from per-token prices (records OpenClaw had not priced). */
+  estimatedCost: number;
+  alertSessions: number;
+  linkedAlerts: number;
+  alertDays: number;
+  /** Average alert cost on days that had alerts. */
+  alertCostPerDay: number;
+  chat: { turns: number; plain: TurnStats; withTools: TurnStats; tools: Array<{ tool: string; count: number }> };
 };
 
 export type SimItem = {
@@ -328,6 +364,117 @@ function toolNumbers(db: Database.Database): Report["tools"] {
   return { since, byTool };
 }
 
+type UsageRow = {
+  at: number; kind: string; session: string; rule: string | null; intervention_id: number | null; turn_at: number | null;
+  input: number; output: number; cache_read: number; cost: number; cost_estimated: number; ok: number; error_kind: string | null; tools: string | null;
+};
+
+function turnStats(groups: Array<{ tokens: number; cache: number; cost: number }>): TurnStats {
+  return {
+    turns: groups.length,
+    medianTokens: median(groups.map((g) => g.tokens)),
+    medianCache: median(groups.map((g) => g.cache)),
+    medianCost: median(groups.map((g) => g.cost)) ?? 0,
+  };
+}
+
+function agentNumbers(db: Database.Database, cfg: GuardianConfig, gatewayRuns: number): AgentUsage {
+  const rows = db.prepare(`
+    SELECT at, kind, session, rule, intervention_id, turn_at, input, output, cache_read, cost, cost_estimated, ok, error_kind, tools FROM agent_usage ORDER BY at
+  `).all() as UsageRow[];
+  const failed: Record<string, number> = {};
+  let totalTokens = 0;
+  let totalCache = 0;
+  let totalCost = 0;
+  let estimatedCost = 0;
+  type AlertSession = { rule: string; tokens: number; cache: number; cost: number; at: number; linked: boolean; calls: number; tools: boolean };
+  const alertSessions = new Map<string, AlertSession>();
+  const turns = new Map<string, { tokens: number; cache: number; cost: number; tools: boolean }>();
+  const toolCount: Record<string, number> = {};
+  for (const r of rows) {
+    const fresh = r.input + r.output;
+    totalTokens += fresh;
+    totalCache += r.cache_read;
+    totalCost += r.cost;
+    if (r.cost_estimated) estimatedCost += r.cost;
+    if (!r.ok) failed[r.error_kind ?? "other"] = (failed[r.error_kind ?? "other"] ?? 0) + 1;
+    if (r.kind === "alert") {
+      const a = alertSessions.get(r.session) ?? { rule: r.rule ?? "unknown", tokens: 0, cache: 0, cost: 0, at: r.at, linked: false, calls: 0, tools: false };
+      a.calls += 1;
+      a.tools ||= !!r.tools;
+      a.tokens += fresh;
+      a.cache += r.cache_read;
+      a.cost += r.cost;
+      a.at = Math.min(a.at, r.at);
+      a.linked ||= r.intervention_id !== null;
+      alertSessions.set(r.session, a);
+    } else {
+      const key = `${r.session}|${r.turn_at ?? r.at}`;
+      const t = turns.get(key) ?? { tokens: 0, cache: 0, cost: 0, tools: false };
+      t.tokens += fresh;
+      t.cache += r.cache_read;
+      t.cost += r.cost;
+      if (r.tools) {
+        t.tools = true;
+        for (const name of r.tools.split(",")) toolCount[name] = (toolCount[name] ?? 0) + 1;
+      }
+      turns.set(key, t);
+    }
+  }
+  // Alerts that only failed (0 tokens) are left out of the per-alert medians.
+  const answered = [...alertSessions.values()].filter((a) => a.tokens + a.cache > 0);
+  const current = answered.filter((a) => !a.tools);
+  const withTools = answered.filter((a) => a.tools);
+  const byRule = new Map<string, AlertSession[]>();
+  for (const a of current) byRule.set(a.rule, [...(byRule.get(a.rule) ?? []), a]);
+  const ORDER = ["R1", "R2", "R3", "resume", "unknown"];
+  const alerts = [...byRule.entries()]
+    .sort(([x], [y]) => ORDER.indexOf(x) - ORDER.indexOf(y))
+    .map(([rule, list]) => ({
+      rule,
+      count: list.length,
+      medianTokens: median(list.map((a) => a.tokens)),
+      medianCache: median(list.map((a) => a.cache)),
+      medianCost: median(list.map((a) => a.cost)) ?? 0,
+      medianCalls: median(list.map((a) => a.calls)),
+      totalCost: list.reduce((s, a) => s + a.cost, 0),
+    }));
+  const costByDay = new Map<string, number>();
+  for (const a of answered) {
+    const day = localDay(dayStartOf(cfg, a.at));
+    costByDay.set(day, (costByDay.get(day) ?? 0) + a.cost);
+  }
+  const answeredTurns = [...turns.values()].filter((t) => t.tokens + t.cache > 0);
+  return {
+    period: { from: rows[0]?.at ?? null, to: rows.at(-1)?.at ?? null },
+    calls: rows.length,
+    totalTokens,
+    totalCache,
+    totalCost,
+    failed: { count: rows.filter((r) => !r.ok).length, byKind: failed },
+    gatewayRuns,
+    alerts,
+    toolAlerts: {
+      count: withTools.length,
+      medianTokens: median(withTools.map((a) => a.tokens)),
+      medianCache: median(withTools.map((a) => a.cache)),
+      medianCost: median(withTools.map((a) => a.cost)) ?? 0,
+      medianCalls: median(withTools.map((a) => a.calls)),
+    },
+    estimatedCost,
+    alertSessions: alertSessions.size,
+    linkedAlerts: [...alertSessions.values()].filter((a) => a.linked).length,
+    alertDays: costByDay.size,
+    alertCostPerDay: costByDay.size ? [...costByDay.values()].reduce((s, v) => s + v, 0) / costByDay.size : 0,
+    chat: {
+      turns: answeredTurns.length,
+      plain: turnStats(answeredTurns.filter((t) => !t.tools)),
+      withTools: turnStats(answeredTurns.filter((t) => t.tools)),
+      tools: Object.entries(toolCount).sort((a, b) => b[1] - a[1]).map(([tool, count]) => ({ tool, count })),
+    },
+  };
+}
+
 function simNumbers(db: Database.Database, cfg: GuardianConfig): Report["sim"] {
   const rows = db.prepare(`
     SELECT rule, status, decided_at, cancel_reason, json_extract(plan, '$.rewarn') AS rewarn
@@ -358,6 +505,7 @@ export function buildReport(now = Date.now()): Report {
   const week: DayStats[] = [];
   for (let k = 6; k >= 0; k--) week.push(k === 0 ? today : statsForDay(db, cfg, USER_ID, shiftDays(todayStart, -k)));
 
+  const ivs = interventionNumbers(db, cfg, now);
   const collector = db.prepare("SELECT updated_at AS t FROM collector_status WHERE id = 1").get() as { t: number } | undefined;
   const guardian = db.prepare("SELECT value, updated_at AS t FROM guardian_state WHERE key = 'guardianAlive'").get() as { value: string; t: number } | undefined;
   let guardianDemo: boolean | null = null;
@@ -374,8 +522,9 @@ export function buildReport(now = Date.now()): Report {
       categories: categoryRows(week),
     },
     productive: productiveCurve(db, cfg, today, now),
-    ...interventionNumbers(db, cfg, now),
+    ...ivs,
     tools: toolNumbers(db),
+    agent: agentNumbers(db, cfg, ivs.routes.counts.gateway),
     sim: simNumbers(db, cfg),
   };
 }
